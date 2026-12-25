@@ -35,14 +35,14 @@ EasyDisplay 是住在選單列的 macOS 螢幕亮度工具。MacBook Pro 的 Liq
 
 <table>
 <tr>
-<td align="center"><img src="imgs/menu-bar.png" width="240" alt="選單列面板"><br>選單列面板：各螢幕的亮度與即時監測</td>
-<td align="center"><img src="imgs/settings-boost.png" width="520" alt="XDR 增亮"><br>XDR 增亮：開關、目前狀態與自動亮度</td>
+<td align="center"><img src="imgs/menu-bar.png" width="240" alt="選單列面板"><br>選單列面板：各螢幕的亮度、增亮開關與即時監測</td>
+<td align="center"><img src="imgs/settings-boost.png" width="520" alt="XDR 增亮"><br>XDR 增亮：開關、亮度與增亮時自動亮度</td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td align="center"><img src="imgs/settings-auto-brightness.png" width="390" alt="自動亮度學習"><br>自動亮度學習：學到的亮度曲線與溫度保護</td>
+<td align="center"><img src="imgs/settings-auto-brightness.png" width="390" alt="自動亮度學習"><br>自動亮度學習：學到的亮度曲線、目前狀態與溫度保護</td>
 <td align="center"><img src="imgs/settings-general.png" width="390" alt="一般"><br>一般：登入時啟動、亮度鍵與語言</td>
 </tr>
 <tr>

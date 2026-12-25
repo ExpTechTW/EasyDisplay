@@ -37,14 +37,14 @@ EasyDisplay は、メニューバーに常駐する macOS のディスプレイ�
 
 <table>
 <tr>
-<td align="center"><img src="imgs/menu-bar.png" width="240" alt="メニューバーのパネル"><br>メニューバーのパネル：ディスプレイごとの明るさとリアルタイムのモニタ</td>
-<td align="center"><img src="imgs/settings-boost.png" width="520" alt="XDR ブースト"><br>XDR ブースト：オン・オフ、現在の状態、明るさの自動調節</td>
+<td align="center"><img src="imgs/menu-bar.png" width="240" alt="メニューバーのパネル"><br>メニューバーのパネル：ディスプレイごとの明るさ、ブーストのスイッチ、リアルタイムのモニタ</td>
+<td align="center"><img src="imgs/settings-boost.png" width="520" alt="XDR ブースト"><br>XDR ブースト：オン・オフ、明るさ、ブースト中の自動調節</td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td align="center"><img src="imgs/settings-auto-brightness.png" width="390" alt="明るさの自動調節の学習"><br>明るさの自動調節の学習：学習した曲線と温度保護</td>
+<td align="center"><img src="imgs/settings-auto-brightness.png" width="390" alt="明るさの自動調節の学習"><br>明るさの自動調節の学習：学習した曲線、現在の状態、温度保護</td>
 <td align="center"><img src="imgs/settings-general.png" width="390" alt="一般"><br>一般：ログイン時に開く・明るさキー・言語</td>
 </tr>
 <tr>

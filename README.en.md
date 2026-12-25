@@ -37,14 +37,14 @@ The screenshots show the Traditional Chinese interface.
 
 <table>
 <tr>
-<td align="center"><img src="imgs/menu-bar.png" width="240" alt="Menu bar panel"><br>Menu bar panel: each display's brightness and a live monitor</td>
-<td align="center"><img src="imgs/settings-boost.png" width="520" alt="XDR Boost"><br>XDR Boost: the switch, what the display is doing, and auto-brightness</td>
+<td align="center"><img src="imgs/menu-bar.png" width="240" alt="Menu bar panel"><br>Menu bar panel: each display's brightness, the Boost switches and a live monitor</td>
+<td align="center"><img src="imgs/settings-boost.png" width="520" alt="XDR Boost"><br>XDR Boost: the switch, the brightness, and auto-brightness while boosted</td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td align="center"><img src="imgs/settings-auto-brightness.png" width="390" alt="Learned auto-brightness"><br>Learned auto-brightness: the curve it learned, and thermal protection</td>
+<td align="center"><img src="imgs/settings-auto-brightness.png" width="390" alt="Learned auto-brightness"><br>Learned auto-brightness: the curve it learned, what the display is doing, and thermal protection</td>
 <td align="center"><img src="imgs/settings-general.png" width="390" alt="General"><br>General: opening at login, brightness keys and language</td>
 </tr>
 <tr>
