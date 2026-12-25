@@ -6,7 +6,7 @@ import SwiftUI
 /// full-screen apps, and fades away by itself.
 @MainActor
 final class BrightnessOSD {
-    enum Target {
+    @MainActor enum Target {
         case builtIn(BuiltInDisplay)
         case external(ExternalDisplay)
 
@@ -14,6 +14,21 @@ final class BrightnessOSD {
             switch self {
             case .builtIn(let display): display.id
             case .external(let display): display.id
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .builtIn(let display): display.name
+            case .external(let display): display.name
+            }
+        }
+
+        /// A brightness key's step, a fraction of the range.
+        func step(_ step: Double) {
+            switch self {
+            case .builtIn(let display): display.brightnessKey(step: step)
+            case .external(let display): display.brightnessKey(step: step)
             }
         }
     }
@@ -81,48 +96,31 @@ private struct BrightnessOSDView: View {
     let target: BrightnessOSD.Target
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: boosted ? "sun.max.fill" : "sun.max")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(boosted ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
-                .frame(width: 26)
-                .contentTransition(.symbolEffect(.replace))
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Text(value)
-                        .font(.callout.weight(.semibold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: value)
-                }
-                Level(fraction: fraction, tick: tick, tint: boosted ? .orange : .primary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(target.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(value).monospacedDigit().foregroundStyle(.secondary)
             }
+            HStack(spacing: 8) {
+                Image(systemName: "sun.min.fill")
+                Level(fraction: fraction, tick: tick)
+                Image(systemName: "sun.max.fill")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .frame(width: 300)
+        .frame(width: 280)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
         .padding(4)
         .accessibilityElement(children: .combine)
     }
 
-    private var name: String {
-        switch target {
-        case .builtIn(let display): display.name
-        case .external(let display): display.name
-        }
-    }
-
-    private var boosted: Bool {
-        if case .builtIn(let display) = target { return display.boost == .on }
-        return false
-    }
-
     private var value: String {
         switch target {
-        case .builtIn(let display): "\(Int(display.nits.rounded())) nit"
+        case .builtIn(let display): "\(display.nits.whole) nit"
         case .external(let display): display.brightness.map(percent) ?? "—"
         }
     }
@@ -136,7 +134,8 @@ private struct BrightnessOSDView: View {
 
     /// Where boost goes past the panel's normal 600 nits.
     private var tick: Double? {
-        boosted ? BuiltInDisplay.slider(forBoostNits: 600) : nil
+        guard case .builtIn(let display) = target, display.boost == .on else { return nil }
+        return BuiltInDisplay.slider(forBoostNits: BuiltInDisplay.macOSMaxNits)
     }
 }
 
@@ -144,19 +143,18 @@ private struct BrightnessOSDView: View {
 private struct Level: View {
     let fraction: Double
     let tick: Double?
-    let tint: Color
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.15))
+                Capsule().fill(Color.primary.opacity(0.15))
                 Capsule()
-                    .fill(tint)
+                    .fill(Color.primary)
                     .frame(width: max(geometry.size.height, geometry.size.width * min(max(fraction, 0), 1)))
                     .animation(.snappy(duration: 0.18), value: fraction)
                 if let tick {
                     Rectangle()
-                        .fill(.background.opacity(0.8))
+                        .fill(Color(nsColor: .windowBackgroundColor))
                         .frame(width: 2)
                         .offset(x: geometry.size.width * tick - 1)
                 }

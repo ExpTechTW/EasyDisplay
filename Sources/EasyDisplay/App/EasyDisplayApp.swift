@@ -6,8 +6,8 @@ struct EasyDisplayApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            TrayView(manager: appDelegate.manager, language: appDelegate.language, updater: appDelegate.updater) { page in
-                SettingsWindow.shared.show(page: page)
+            TrayView(manager: appDelegate.manager, language: appDelegate.language, updater: appDelegate.updater) {
+                SettingsWindow.shared.show()
             }
         } label: {
             MenuBarLabel(manager: appDelegate.manager)
@@ -25,7 +25,7 @@ private struct MenuBarLabel: View {
         HStack(spacing: 3) {
             Image(systemName: display?.boost == .on ? "sun.max.fill" : "sun.max")
             if let display {
-                Text("\(Int(display.nits.rounded())) nit").monospacedDigit()
+                Text("\(display.nits.whole) nit").monospacedDigit()
             }
         }
         .accessibilityElement(children: .combine)
@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Menu bar only, also when started without the app bundle (e.g. `swift run`).
         NSApp.setActivationPolicy(.accessory)
         SettingsWindow.shared.configure(.init(manager: manager, settings: settings, language: language, updater: updater))
+        manager.start()
         updater.start()
 
         // `kill` sends SIGTERM, which would otherwise end the app without restoring a boosted display.

@@ -6,27 +6,25 @@
 "language.title" = "語言";
 "language.system" = "跟隨系統（%@）";
 
-"tray.brightness" = "亮度";
 "tray.boost" = "XDR 增亮";
 "tray.monitor" = "監測";
 "tray.no_displays" = "沒有偵測到顯示器";
 
 "display.builtin" = "內建顯示器";
 "display.external" = "外接顯示器 %d";
-"display.summary_auto" = "自動亮度 · %@";
-"display.summary_manual" = "手動亮度 · %@";
-"display.summary_enabling" = "正在切換到增亮…";
-"display.summary_boost" = "增亮中 · 直接控制背光";
-"display.summary_boost_auto" = "增亮中 · 環境光 %d lux";
-"display.summary_disabling" = "正在還原顯示設定…";
 
 "control.detecting" = "偵測中…";
 "control.system" = "系統亮度控制";
 "control.ddc" = "透過 DDC/CI 控制";
 "control.unsupported" = "不支援亮度控制";
 
+"display.enabling" = "正在開啟…";
+"display.disabling" = "正在還原顯示設定…";
+"display.thermal" = "螢幕偏熱，暫時限制在 %d nit";
+"display.ambient" = "環境光 %d lux";
+"settings.boost_auto" = "增亮時自動亮度";
 "boost.auto" = "自動亮度";
-"boost.hint_off" = "直接調高背光，讓一般畫面最亮到 %d nit，色彩不變。";
+"boost.hint_off" = "讓一般畫面也能亮到 %d nit，色彩不變。";
 "boost.tick_help" = "刻度是 600 nit，超過的部分由增亮提供";
 "boost.error_preset" = "找不到「Apple Display (P3-600 nits)」預設模式";
 "boost.error_unresponsive" = "corebrightnessd 沒有回應，請執行 sudo killall corebrightnessd";
@@ -41,7 +39,7 @@
 "settings.launch_at_login" = "登入時啟動";
 "settings.login_needs_approval" = "請到「系統設定 › 一般 › 登入項目」允許 EasyDisplay。";
 "settings.boost_at_launch" = "啟動時恢復增亮";
-"settings.thermal" = "溫度保護";
+"settings.thermal" = "亮度上限";
 
 "update.kind_release" = "正式版";
 "update.kind_prerelease" = "測試版";
@@ -73,31 +71,22 @@
 "update.error.untrusted" = "下載的檔案不是 EasyDisplay 開發者簽署的，因此沒有安裝。";
 "update.error.unsigned" = "這份 EasyDisplay 沒有簽署，無法驗證更新。請從 GitHub 下載新版本。";
 "update.error.not_writable" = "EasyDisplay 無法在目前的位置更新自己。請先移到「應用程式」檔案夾，再試一次。";
-"about.links" = "連結";
 "about.github" = "在 GitHub 查看原始碼";
 "about.changelog" = "更新日誌";
 "about.issues" = "回報問題";
-"settings.startup" = "啟動";
 "settings.launch_at_login_hint" = "登入 Mac 時自動打開 EasyDisplay。";
 "update.automatic_hint" = "啟動時與之後每 6 小時檢查一次，有新版本時通知你。";
 "action.ok" = "好";
 "update.available_body" = "EasyDisplay %1$@ 已發布，你目前使用的是 %2$@。更新時 EasyDisplay 會重新啟動，增亮中的螢幕會短暫回到一般亮度。";
 
 "settings.page.general" = "一般";
-"settings.page.general_subtitle" = "語言與登入時啟動。";
 "settings.page.boost" = "XDR 增亮";
-"settings.page.boost_subtitle" = "讓內建螢幕超過 600 nit，最高 1000 nit，色彩不變。";
 "settings.page.monitor" = "監測";
-"settings.page.monitor_subtitle" = "每秒記錄亮度、背光功耗與螢幕溫度。";
 "settings.page.updates" = "軟體更新";
-"settings.page.updates_subtitle" = "從 GitHub 取得經 Apple 公證的新版本。";
 "settings.page.about" = "關於";
-"settings.page.about_subtitle" = "版本與原始碼。";
-"settings.current_brightness" = "目前亮度";
 "settings.current_preset" = "顯示器預設模式";
 "settings.ambient_light" = "環境光";
 "settings.no_builtin" = "內建螢幕目前沒有開啟，例如螢幕蓋著。";
-"settings.boost_behavior" = "增亮時";
 
 "monitor.brightness" = "亮度";
 "monitor.range.fiveMinutes" = "5 分";
@@ -117,13 +106,10 @@
 "monitor.clear_action" = "清除";
 "monitor.no_data" = "還沒有資料";
 
-"display.summary_thermal" = "增亮中 · 溫度偏高，限制在 %d nit";
-"settings.boost_at_launch_hint" = "下次打開 EasyDisplay 時自動恢復增亮。";
+"settings.boost_at_launch_hint" = "下次打開 EasyDisplay 時，恢復結束前的增亮。";
 "settings.boost_now" = "目前狀態";
 "settings.thermal_now" = "螢幕溫度";
-"settings.thermal_now_value" = "%1$@ °C · 上限 %2$d nit";
-"settings.thermal_value" = "%1$d °C 起逐步降低，%2$d °C 時 %3$d nit";
-"settings.thermal_hint" = "看的是面板本身的溫度，不含受處理器熱氣影響的轉軸附近，所以高負載不會降低亮度；最低仍有 %d nit，也就是面板原本的最高亮度。直接控制背光會繞過 macOS 本身的溫度管理，所以 EasyDisplay 在面板變熱時自己限制增亮多出來的部分。";
+"settings.thermal_hint" = "面板到 %1$d °C 開始降低，%2$d °C 時為 %3$d nit。";
 
 "monitor.ambient" = "環境光";
 "monitor.system_power" = "整機功耗";
@@ -153,33 +139,29 @@
 "analysis.average_lux" = "平均環境光";
 "analysis.battery_time" = "使用電池";
 "analysis.no_data" = "這段期間還沒有紀錄。";
-"analysis.hint" = "根據每 5 分鐘的摘要計算，最近幾秒可能還沒算進來。";
 
 "monitor.retention" = "紀錄保留";
-"monitor.retention_hint" = "逐秒資料和摘要都保留這麼久，超過的會刪除。每天約 400 KB。";
-"monitor.data_hint" = "每秒記錄亮度、背光與整機功耗、螢幕溫度、環境光和增亮狀態，每 5 分鐘壓縮成一筆二進位資料，存在這台 Mac 上的資料庫，不會傳到任何地方。";
-"settings.boost_footer" = "增亮會把內建螢幕切到 P3-600 模式、把 macOS 的亮度固定在最大，再直接控制背光；系統亮度在最大時，HDR 內容就不會觸發讓畫面閃爍的亮度漸變。關閉增亮、結束 app，或當機後重新開啟，都會還原原本的預設模式、亮度和自動亮度。";
+"monitor.retention_hint" = "每天約 400 KB。";
+"monitor.data_hint" = "每秒記錄一次，只存在這台 Mac 上。";
+"settings.boost_footer" = "增亮時 HDR 影片不會比白色更亮。關閉增亮或結束 EasyDisplay，會還原原本的顯示器模式與亮度。";
 "settings.keys" = "亮度鍵";
 "settings.keys_handle" = "由 EasyDisplay 處理亮度鍵";
-"settings.keys_hint" = "亮度鍵會調整你正在使用的螢幕（內建或外接），並在該螢幕右上角顯示亮度（nit）。按住 ⌥⇧ 可以微調。";
+"settings.keys_hint" = "調整你正在使用的螢幕，內建或外接都可以。按住 ⌥⇧ 可以微調。";
 "settings.keys_access" = "輔助使用權限";
-"settings.keys_access_ready" = "EasyDisplay 可以接收亮度鍵。";
-"settings.keys_ready" = "已允許";
 "settings.keys_allow" = "允許…";
-"settings.keys_needed" = "需要這個權限才能接手亮度鍵。沒有的話由 macOS 處理，增亮時調亮鍵會沒有作用。";
+"settings.keys_needed" = "沒有這個權限，增亮時調亮鍵不會有作用。";
 
-"tray.keys_title" = "亮度鍵需要「輔助使用」權限";
-"tray.keys_text" = "允許之前亮度鍵由 macOS 處理：會出現系統的亮度提示，增亮時也可能因為 macOS 改動背光而閃爍。";
-"settings.boost_auto_hint" = "增亮時亮度依環境光自動調整，最高 %d nit，並記住你在不同光線下選的亮度。";
-"curve.title" = "自動亮度學習";
+"tray.keys_title" = "亮度鍵需要權限";
+"tray.keys_text" = "允許「輔助使用」後，EasyDisplay 才能接手亮度鍵。在那之前，增亮時按亮度鍵可能會閃爍。";
+"settings.boost_auto_hint" = "依環境光調整，並記住你在不同光線下選的亮度。";
 "curve.default" = "預設";
 "curve.learned" = "你的";
 "curve.now" = "目前 %1$@ lux · %2$d nit";
 "curve.points" = "已學習 %d 個調整";
-"curve.points_hint" = "每一個都是你在某種光線下選的亮度。";
 "curve.reset" = "全部忘記";
-"curve.footer" = "自動亮度運作時調亮或調暗，會記住你在當下光線選的亮度，而且只影響相近的光線：在暗房間調亮，不會讓白天也跟著變亮。環境光要真的改變（亮 10% 持續 4 秒、暗 20% 持續 8 秒）才會跟著調整，亮度也會平滑過渡。";
+"curve.footer" = "自動亮度運作時調整亮度，就會記住你在這種光線下的選擇，只影響相近的光線。";
+"curve.dark" = "感測器現在幾乎讀不到光，亮度會維持你在暗處選的值。如果房間是亮的，請確認瀏海的鏡頭旁沒有被遮住。";
 
 "settings.logs" = "日誌";
-"settings.logs_hint" = "記錄增亮、亮度、螢幕與溫度的變化，保留最近 %d 天；回報問題時可以附上。";
+"settings.logs_hint" = "保留最近 %d 天，回報問題時可以附上。";
 "settings.logs_open" = "打開資料夾";

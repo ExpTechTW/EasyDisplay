@@ -10,29 +10,19 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var id: Self { self }
     var title: String { L("settings.page.\(rawValue)") }
-    var subtitle: String { L("settings.page.\(rawValue)_subtitle") }
 
     var symbol: String {
         switch self {
-        case .general: "gearshape.fill"
-        case .boost: "sun.max.fill"
+        case .general: "gearshape"
+        case .boost: "sun.max"
         case .monitor: "chart.xyaxis.line"
-        case .updates: "arrow.down.circle.fill"
-        case .about: "info.circle.fill"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .general, .about: .gray
-        case .boost: .orange
-        case .monitor: .blue
-        case .updates: .indigo
+        case .updates: "arrow.down.circle"
+        case .about: "info.circle"
         }
     }
 }
 
-/// Which page the Settings window shows; also set from outside, e.g. by the tray's boost options.
+/// Which page the Settings window shows, remembered for next time.
 @MainActor
 @Observable
 final class SettingsNavigation {
@@ -68,9 +58,8 @@ final class SettingsWindow {
         self.models = models
     }
 
-    func show(page: SettingsPage? = nil) {
+    func show() {
         guard let models else { return }
-        if let page { navigation.page = page }
         let window = self.window ?? makeWindow(models)
         self.window = window
         if !window.isVisible { window.center() }
@@ -94,8 +83,8 @@ final class SettingsWindow {
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.isReleasedWhenClosed = false
         window.title = navigation.page.title
-        window.setContentSize(NSSize(width: 800, height: 640))
-        window.contentMinSize = NSSize(width: 720, height: 480)
+        window.setContentSize(NSSize(width: 740, height: 600))
+        window.contentMinSize = NSSize(width: 660, height: 440)
         window.setFrameAutosaveName("EasyDisplay.settings")
         // A closed window is let go, so its live charts don't keep redrawing behind the scenes.
         closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
@@ -121,18 +110,11 @@ private struct SettingsRoot: View {
             List(selection: Binding(get: { navigation.page }, set: { if let page = $0 { navigation.page = page } })) {
                 ForEach(SettingsPage.groups, id: \.self) { group in
                     Section {
-                        ForEach(group) { page in
-                            Label {
-                                Text(page.title)
-                            } icon: {
-                                PageIcon(page: page, size: 20)
-                            }
-                            .tag(page)
-                        }
+                        ForEach(group) { Label($0.title, systemImage: $0.symbol).tag($0) }
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 180, max: 220)
             .focused($sidebarFocused)
         } detail: {
             Group {
@@ -154,38 +136,5 @@ private struct SettingsRoot: View {
         .onAppear { setTitle(navigation.page.title) }
         .onChange(of: navigation.page) { setTitle(navigation.page.title) }
         .onChange(of: language.language) { setTitle(navigation.page.title) }
-    }
-}
-
-/// A page's symbol on a colored rounded square, as System Settings draws them.
-struct PageIcon: View {
-    let page: SettingsPage
-    let size: CGFloat
-
-    var body: some View {
-        Image(systemName: page.symbol)
-            .font(.system(size: size * 0.55, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(page.color.gradient, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
-/// The large icon, title and description at the top of a page.
-struct PageHeader: View {
-    let page: SettingsPage
-
-    var body: some View {
-        Section {
-            HStack(spacing: 14) {
-                PageIcon(page: page, size: 52)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(page.title).font(.title2.bold())
-                    Text(page.subtitle).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.vertical, 4)
-        }
     }
 }

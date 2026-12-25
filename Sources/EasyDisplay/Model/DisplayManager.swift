@@ -12,6 +12,8 @@ final class DisplayManager {
     let sensors: SensorMonitor
     let settings: AppSettings
     @ObservationIgnored let brightnessKeys = BrightnessKeys()
+    /// The display the last brightness key press was for.
+    @ObservationIgnored private var keyDisplay: CGDirectDisplayID?
     /// Whether EasyDisplay may take the brightness keys (Accessibility access).
     private(set) var keysAvailable = BrightnessKeys.isTrusted
     /// The tray is open: only then does the built-in display poll macOS's slider for changes made elsewhere.
@@ -22,6 +24,10 @@ final class DisplayManager {
     init(settings: AppSettings, database: MonitorDatabase?) {
         self.settings = settings
         sensors = SensorMonitor(database: database) { settings.monitorRetention }
+    }
+
+    /// Takes the displays, the sensors and the keys; once, at launch.
+    func start() {
         reloadDisplays()
         sensors.reading = { [weak self] in
             guard let self, let display = self.builtIn, self.builtInOnline else { return DisplayReading() }
@@ -94,29 +100,26 @@ final class DisplayManager {
         Log.flush()
     }
 
-    /// Takes a brightness key for the display in use, when EasyDisplay can change it.
+    /// Takes a brightness key for the display in use, when EasyDisplay can change it. Any other display's goes to macOS,
+    /// which does what it can.
     private func brightnessKey(up: Bool, fine: Bool, pressed: Bool) -> Bool {
-        guard settings.handlesBrightnessKeys, let id = FocusedDisplay.current() else { return false }
+        guard settings.handlesBrightnessKeys else { return false }
+        // Finding the window in use takes a list of all of them; a release belongs to the display that got the press.
+        if pressed { keyDisplay = FocusedDisplay.current() }
+        let target: BrightnessOSD.Target
+        if let builtIn, builtInOnline, builtIn.id == keyDisplay {
+            target = .builtIn(builtIn)
+        } else if let external = externals.first(where: { $0.id == keyDisplay }), external.isControllable {
+            target = .external(external)
+        } else {
+            return false
+        }
+        guard pressed else { return true }
+        Log.info("keys", "亮度鍵\(up ? "調亮" : "調暗")\(fine ? "（微調）" : "")：\(target.name)")
         // A sixteenth of the range per press, a quarter of that with ⌥⇧, as macOS steps.
-        let step = (fine ? 0.25 : 1) * BuiltInDisplay.keyStep * (up ? 1 : -1)
-        if let builtIn, builtInOnline, builtIn.id == id {
-            if pressed {
-                Log.info("keys", "亮度鍵\(up ? "調亮" : "調暗")\(fine ? "（微調）" : "")：\(builtIn.name)")
-                builtIn.brightnessKey(step: step)
-                BrightnessOSD.shared.show(.builtIn(builtIn))
-            }
-            return true
-        }
-        if let external = externals.first(where: { $0.id == id }), external.isControllable {
-            if pressed {
-                Log.info("keys", "亮度鍵\(up ? "調亮" : "調暗")\(fine ? "（微調）" : "")：\(external.name)")
-                external.brightnessKey(step: step)
-                BrightnessOSD.shared.show(.external(external))
-            }
-            return true
-        }
-        // A display EasyDisplay can't dim: macOS gets the key, and does what it can.
-        return false
+        target.step((fine ? 0.25 : 1) * BuiltInDisplay.keyStep * (up ? 1 : -1))
+        BrightnessOSD.shared.show(target)
+        return true
     }
 
     func refreshAll() async {
@@ -159,3 +162,14 @@ final class DisplayManager {
         NSScreen.screens.first { $0.displayID == id }?.localizedName
     }
 }
+
+#if DEBUG
+extension DisplayManager {
+    /// The built-in display boosted, for layout snapshots; touches no display.
+    func previewDisplays(nits: Double, lux: Double) {
+        builtIn = BuiltInDisplay(id: CGMainDisplayID(), name: L("display.builtin"), settings: settings)
+        builtIn?.previewBoost(nits: nits, lux: lux)
+        builtInOnline = builtIn != nil
+    }
+}
+#endif

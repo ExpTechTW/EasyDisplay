@@ -1,134 +1,142 @@
 import SwiftUI
 
+/// The menu bar panel, laid out like macOS's own Display menu: each display with its slider and what it can switch on,
+/// what the built-in one is doing, and the app's own items.
 struct TrayView: View {
     let manager: DisplayManager
     let language: LanguageSettings
     let updater: Updater
-    let openSettings: (SettingsPage?) -> Void
+    let openSettings: () -> Void
     @State private var chart: MonitorChartModel
 
-    init(manager: DisplayManager, language: LanguageSettings, updater: Updater, openSettings: @escaping (SettingsPage?) -> Void) {
+    init(manager: DisplayManager, language: LanguageSettings, updater: Updater, openSettings: @escaping () -> Void, chart: MonitorChartModel? = nil) {
         self.manager = manager
         self.language = language
         self.updater = updater
         self.openSettings = openSettings
-        _chart = State(initialValue: MonitorChartModel(monitor: manager.sensors, place: "tray", ranges: [.fiveMinutes, .hour, .day]))
+        _chart = State(initialValue: chart ?? MonitorChartModel(monitor: manager.sensors, place: "tray", ranges: [.fiveMinutes, .hour, .day]))
     }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             if manager.settings.handlesBrightnessKeys, !manager.keysAvailable {
-                Notice(symbol: "exclamationmark.triangle.fill", tint: .orange, title: L("tray.keys_title"), text: L("tray.keys_text")) {
-                    Button(L("settings.keys_allow")) {
-                        BrightnessKeys.requestAccess()
-                        BrightnessKeys.openAccessibilitySettings()
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
+                KeyAccessNotice()
+                Divider()
             }
-            BrightnessCard(manager: manager)
-            Card(title: L("tray.monitor")) {
-                MonitorCharts(monitor: manager.sensors, model: chart, metrics: [.brightness, .power, .temperature])
-            }
-            Footer(updater: updater) { openSettings(nil) }
-        }
-        .padding(12)
-        .frame(width: Metrics.panelWidth)
-        .environment(\.locale, language.language.locale)
-        // Rebuilds every string when the language changes.
-        .id(language.language)
-        .task { await manager.refreshAll() }
-        .onAppear { manager.trayVisible = true }
-        .onDisappear { manager.trayVisible = false }
-    }
-}
-
-// MARK: - Brightness
-
-private struct BrightnessCard: View {
-    let manager: DisplayManager
-
-    var body: some View {
-        Card(title: L("tray.brightness")) {
             if let builtIn = manager.builtIn, manager.builtInOnline {
-                BuiltInRow(display: builtIn)
+                BuiltInSection(display: builtIn, settings: manager.settings)
+                Divider()
             }
             ForEach(manager.externals) { display in
-                ExternalRow(display: display)
+                ExternalSection(display: display)
+                Divider()
             }
             if !manager.builtInOnline, manager.externals.isEmpty {
                 Text(L("tray.no_displays")).foregroundStyle(.secondary)
+                Divider()
+            }
+            MonitorSummary(monitor: manager.sensors, model: chart, metrics: [.brightness, .power, .temperature])
+            Divider()
+            Footer(updater: updater, openSettings: openSettings)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .frame(width: 300)
+        .environment(\.locale, language.language.locale)
+        // Rebuilds every string when the language changes.
+        .id(language.language)
+        .onWindowVisibilityChange { visible in
+            manager.trayVisible = visible
+            if visible { Task { await manager.refreshAll() } }
+        }
+    }
+}
+
+// MARK: - Displays
+
+private struct DisplayTitle: View {
+    let name: String
+    let value: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name).font(.headline).lineLimit(1).truncationMode(.middle).help(name)
+            Spacer(minLength: 8)
+            if let value { Text(value).monospacedDigit().foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct BuiltInSection: View {
+    let display: BuiltInDisplay
+    let settings: AppSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DisplayTitle(name: display.name, value: "\(display.nits.whole) nit")
+            BuiltInSlider(display: display)
+            VStack(spacing: 0) {
+                ToggleRow(
+                    symbol: "sun.max.fill", title: L("tray.boost"), status: display.boostStatus,
+                    warns: display.error != nil || display.thermalLimited, isOn: display.isBoosting, isBusy: display.isTransitioning
+                ) {
+                    Task { await display.setBoost(!display.isBoosting) }
+                }
+                if display.boost == .on {
+                    ToggleRow(
+                        symbol: "sun.horizon.fill", title: L("boost.auto"),
+                        status: display.followsAmbient ? display.lux.map { LF("display.ambient", $0.whole) } : nil,
+                        isOn: settings.boostAutoBrightness
+                    ) {
+                        settings.boostAutoBrightness.toggle()
+                    }
+                }
             }
         }
     }
 }
 
-private struct BuiltInRow: View {
+/// The built-in display's brightness, with a tick at 600 nits while boosted.
+struct BuiltInSlider: View {
     let display: BuiltInDisplay
 
     var body: some View {
-        let boosted = display.boost == .on
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                DisplayIcon(symbol: "laptopcomputer", tint: display.thermalLimited ? .red : boosted ? .orange : nil)
-                NameAndSummary(name: display.name, summary: display.summary)
-                Spacer(minLength: 0)
-                Text("\(Int(display.nits.rounded())) nit")
-                    .valueStyle(width: 64)
-                    .contentTransition(.numericText())
-                    .animation(.snappy, value: Int(display.nits.rounded()))
-            }
-            .help(display.name)
-            slider
-                .labelsHidden()
-                .disabled(display.isTransitioning)
-                .padding(.leading, Metrics.icon + 8)
-        }
+        BrightnessSlider(
+            name: display.name,
+            value: Binding(get: { display.slider }, set: { display.setSlider($0) }),
+            tick: display.boost == .on ? BuiltInDisplay.slider(forBoostNits: BuiltInDisplay.macOSMaxNits) : nil
+        )
+        .disabled(display.isTransitioning)
     }
+}
 
-    private var value: Binding<Double> {
-        Binding(get: { display.slider }, set: { display.setSlider($0) })
-    }
+private struct ExternalSection: View {
+    let display: ExternalDisplay
 
-    @ViewBuilder private var slider: some View {
-        if display.boost == .on {
-            // The tick marks 600 nits, where the panel's normal SDR range ends.
-            Slider(value: value, in: 0...1) {
-                Text(LF("a11y.brightness", display.name))
-            } ticks: {
-                SliderTick(BuiltInDisplay.slider(forBoostNits: 600))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DisplayTitle(name: display.name, value: display.brightness.map(percent))
+                .help(display.control.label)
+            if display.isControllable {
+                BrightnessSlider(name: display.name, value: Binding(get: { display.brightness ?? 0 }, set: { display.setBrightness($0) }))
+                    .disabled(display.brightness == nil)
+            } else {
+                Text(display.control.label).font(.caption).foregroundStyle(.secondary)
             }
-            .tint(.orange)
-            .help(L("boost.tick_help"))
-        } else {
-            Slider(value: value, in: 0...1) { Text(LF("a11y.brightness", display.name)) }
         }
     }
 }
 
-private struct ExternalRow: View {
-    let display: ExternalDisplay
-
+private struct KeyAccessNotice: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                DisplayIcon(symbol: "display", tint: display.isControllable ? nil : .gray)
-                NameAndSummary(name: display.name, summary: display.control.label)
-                Spacer(minLength: 0)
-                if let brightness = display.brightness {
-                    Text(percent(brightness)).valueStyle()
-                }
-            }
-            .help(display.name)
-            if display.isControllable {
-                Slider(value: Binding(get: { display.brightness ?? 0 }, set: { display.setBrightness($0) }), in: 0...1) {
-                    Text(LF("a11y.brightness", display.name))
-                }
-                .labelsHidden()
-                .disabled(display.brightness == nil)
-                .padding(.leading, Metrics.icon + 8)
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            Label(L("tray.keys_title"), systemImage: "exclamationmark.triangle.fill").font(.headline).symbolRenderingMode(.multicolor)
+            Text(L("tray.keys_text")).font(.caption).foregroundStyle(.secondary)
+            Button(L("settings.keys_allow"), action: BrightnessKeys.askForAccess).controlSize(.small)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -139,21 +147,10 @@ private struct Footer: View {
     let openSettings: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text(LF("settings.version", updater.build.label))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                ReleaseBadge(prerelease: updater.build.isPrerelease)
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 4)
-            .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 0) {
             // Only when a newer build is out.
             if let release = updater.available {
-                MenuRow {
-                    updater.showAvailable()
-                } label: {
+                MenuRow(action: updater.showAvailable) {
                     HStack {
                         Text(updateTitle(release))
                         Spacer()
@@ -162,18 +159,25 @@ private struct Footer: View {
                 }
                 .disabled(updater.isBusy)
             }
-            MenuRow(shortcut: KeyboardShortcut(",")) {
-                openSettings()
-            } label: {
-                ShortcutLabel(title: L("action.settings"), keys: "⌘,")
-            }
-            MenuRow(shortcut: KeyboardShortcut("q")) {
-                NSApp.terminate(nil)
-            } label: {
-                ShortcutLabel(title: L("action.quit"), keys: "⌘Q")
+            item(L("action.settings"), key: ",", action: openSettings)
+            item(L("action.quit"), key: "q") { NSApp.terminate(nil) }
+            Text("\(LF("settings.version", updater.build.label)) · \(L(updater.build.isPrerelease ? "update.kind_prerelease" : "update.kind_release"))")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .padding(.top, 4)
+        }
+        .padding(.top, -4)
+    }
+
+    /// A menu item with its keyboard shortcut on the right, as menus show them.
+    private func item(_ title: String, key: Character, action: @escaping () -> Void) -> some View {
+        MenuRow(shortcut: KeyboardShortcut(KeyEquivalent(key)), action: action) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("⌘\(key.uppercased())").foregroundStyle(.tertiary).accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 12)
     }
 
     @ViewBuilder private var updateProgress: some View {

@@ -10,7 +10,6 @@ final class BrightnessKeys {
     var onKey: (_ up: Bool, _ fine: Bool, _ pressed: Bool) -> Bool = { _, _, _ in false }
 
     private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
 
     /// Brightness keys arrive as NX_SYSDEFINED events of subtype 8, their key and state in `data1`.
     private static let systemDefined = CGEventType(rawValue: 14)!
@@ -19,6 +18,12 @@ final class BrightnessKeys {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
+    /// Asks, and opens the settings page to give it on, as macOS shows its prompt only once.
+    static func askForAccess() {
+        requestAccess()
+        openAccessibilitySettings()
+    }
+
     /// Asks for Accessibility access; macOS shows its prompt once, then Settings has to be used.
     static func requestAccess() {
         // The value of kAXTrustedCheckOptionPrompt, which Swift 6 won't read as a global.
@@ -26,13 +31,11 @@ final class BrightnessKeys {
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
-    static func openAccessibilitySettings() {
+    private static func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
     }
-
-    var isRunning: Bool { tap != nil }
 
     /// Starts listening when access has been given; safe to call again.
     @discardableResult
@@ -68,7 +71,6 @@ final class BrightnessKeys {
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         self.tap = tap
-        self.source = source
         Log.info("keys", "開始接手亮度鍵")
         return true
     }

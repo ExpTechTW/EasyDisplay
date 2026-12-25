@@ -1,174 +1,142 @@
 import AppKit
 import SwiftUI
 
-enum Metrics {
-    static let panelWidth: CGFloat = 360
-    static let icon: CGFloat = 26
-}
-
-/// A card's title, in the style of Control Center module headers.
-struct CardTitle: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// Controls that belong together, on a rounded background like a module in Control Center.
-struct Card<Content: View>: View {
-    var title: String?
-    @ViewBuilder let content: Content
-
-    init(title: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let title { CardTitle(title) }
-            content
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-/// Round display icon, filled with the accent color (or `tint`), as in the system menus.
-struct DisplayIcon: View {
-    let symbol: String
-    var tint: Color?
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.callout)
-            .foregroundStyle(.white)
-            .frame(width: Metrics.icon, height: Metrics.icon)
-            .background(Circle().fill(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint)))
-            .accessibilityHidden(true)
-    }
-}
-
-/// A name, with what's going on with it in small print underneath.
-struct NameAndSummary: View {
+/// A brightness slider between a dim and a bright sun, as macOS draws its own.
+struct BrightnessSlider: View {
     let name: String
-    let summary: String?
+    @Binding var value: Double
+    /// Where boost goes past what the panel normally shows.
+    var tick: Double?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(name).lineLimit(1).truncationMode(.middle)
-            if let summary {
-                Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        HStack(spacing: 6) {
+            Image(systemName: "sun.min.fill")
+            Group {
+                if let tick {
+                    Slider(value: $value, in: 0...1) { label } ticks: { SliderTick(tick) }.help(L("boost.tick_help"))
+                } else {
+                    Slider(value: $value, in: 0...1) { label }
+                }
+            }
+            .labelsHidden()
+            Image(systemName: "sun.max.fill")
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+
+    private var label: some View { Text(LF("a11y.brightness", name)) }
+}
+
+/// Something that can be switched on, as in macOS's Display and Wi-Fi menus: its round icon is filled while it's on, and
+/// the whole row is the button.
+struct ToggleRow: View {
+    let symbol: String
+    let title: String
+    var status: String?
+    var warns = false
+    let isOn: Bool
+    var isBusy = false
+    let toggle: () -> Void
+
+    var body: some View {
+        MenuRow(action: toggle) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .frame(width: 26, height: 26)
+                    .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.secondary), in: .circle)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title)
+                    if let status {
+                        Text(status).font(.caption).foregroundStyle(warns ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+                if isBusy { ProgressView().controlSize(.small) }
             }
         }
+        .disabled(isBusy)
+        .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
     }
 }
 
-/// Release or pre-release, like the label GitHub puts on a release: green for a release, orange for a pre-release.
+/// A full-width row like an item in a system menu: highlighted under the pointer, and clickable all across.
+struct MenuRow<Label: View>: View {
+    var shortcut: KeyboardShortcut?
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(hovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(shortcut)
+        .onHover { hovering = $0 }
+        // The panel hides without an exit event; don't come back highlighted.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in hovering = false }
+        // The highlight reaches past the text, which stays in line with everything else.
+        .padding(.horizontal, -6)
+    }
+}
+
+/// Release or pre-release, in the colors GitHub gives them.
 struct ReleaseBadge: View {
     let prerelease: Bool
 
     var body: some View {
         let color: Color = prerelease ? .orange : .green
         Text(L(prerelease ? "update.kind_prerelease" : "update.kind_release"))
-            .font(.system(size: 11, weight: .semibold))
+            .font(.caption.weight(.medium))
             .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.14)))
-    }
-}
-
-/// Something that needs attention, tinted by how much, with what to do about it.
-struct Notice<Actions: View>: View {
-    let symbol: String
-    let tint: Color
-    var title: String?
-    let text: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                if let title {
-                    Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                }
-                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                actions.controlSize(.small)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
-/// The label of a menu item: full width, highlighted under the pointer, and clickable across the whole
-/// highlighted area rather than only on its text.
-private struct MenuItemLabel: ViewModifier {
-    @State private var hovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear)))
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
-            // The panel hides without an exit event; don't come back highlighted.
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in hovering = false }
+            .padding(.vertical, 1)
+            .background(color.opacity(0.14), in: .capsule)
     }
 }
 
-/// A full-width menu-style row, like items in system menus.
-struct MenuRow<Label: View>: View {
-    var shortcut: KeyboardShortcut?
-    let action: () -> Void
-    @ViewBuilder let label: Label
+extension View {
+    /// Tells whether the window this is in can be seen: open, and not minimized, covered or on another Space. SwiftUI's
+    /// `onAppear` doesn't know, and a menu bar panel keeps its views while it's closed.
+    func onWindowVisibilityChange(_ changed: @escaping (Bool) -> Void) -> some View {
+        background(VisibilityReader(changed: changed))
+    }
+}
 
-    var body: some View {
-        Button(action: action) {
-            label.modifier(MenuItemLabel())
+private struct VisibilityReader: NSViewRepresentable {
+    let changed: (Bool) -> Void
+
+    final class Reader: NSView {
+        var changed: (Bool) -> Void = { _ in }
+        private var isVisible = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            if let window {
+                center.addObserver(self, selector: #selector(update), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            }
+            update()
         }
-        .buttonStyle(.plain)
-        .keyboardShortcut(shortcut)
-        .padding(.horizontal, -6)
-    }
-}
 
-/// A menu item's title with its keyboard shortcut on the right, as menus show them.
-struct ShortcutLabel: View {
-    let title: String
-    let keys: String
-
-    var body: some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(keys).foregroundStyle(.tertiary).accessibilityHidden(true)
+        @objc private func update() {
+            let visible = window?.occlusionState.contains(.visible) ?? false
+            guard visible != isVisible else { return }
+            isVisible = visible
+            // Not while SwiftUI is updating the views.
+            Task { changed(visible) }
         }
     }
-}
 
-extension Text {
-    /// A reading at the end of a row, such as a brightness.
-    func valueStyle(width: CGFloat = 40) -> some View {
-        font(.callout.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .frame(minWidth: width, alignment: .trailing)
-    }
+    func makeNSView(context: Context) -> Reader { Reader() }
+    func updateNSView(_ reader: Reader, context: Context) { reader.changed = changed }
 }
-

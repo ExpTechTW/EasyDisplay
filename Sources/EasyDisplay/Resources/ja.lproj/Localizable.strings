@@ -6,27 +6,25 @@
 "language.title" = "言語";
 "language.system" = "システム（%@）";
 
-"tray.brightness" = "明るさ";
 "tray.boost" = "XDR ブースト";
 "tray.monitor" = "モニタ";
 "tray.no_displays" = "ディスプレイが見つかりません";
 
 "display.builtin" = "内蔵ディスプレイ";
 "display.external" = "外部ディスプレイ %d";
-"display.summary_auto" = "自動調節 · %@";
-"display.summary_manual" = "手動 · %@";
-"display.summary_enabling" = "ブーストに切り替えています…";
-"display.summary_boost" = "ブースト中 · バックライトを直接制御";
-"display.summary_boost_auto" = "ブースト中 · 周囲の明るさ %d lux";
-"display.summary_disabling" = "ディスプレイの設定を戻しています…";
 
 "control.detecting" = "検出中…";
 "control.system" = "システムの明るさ調節";
 "control.ddc" = "DDC/CI で制御";
 "control.unsupported" = "明るさを変更できません";
 
+"display.enabling" = "オンにしています…";
+"display.disabling" = "ディスプレイの設定を戻しています…";
+"display.thermal" = "画面が熱いため %d nit に制限中";
+"display.ambient" = "周囲の明るさ %d lux";
+"settings.boost_auto" = "ブースト中の自動調節";
 "boost.auto" = "明るさを自動調節";
-"boost.hint_off" = "バックライトを直接上げ、通常の表示を最大 %d nit まで明るくします。色は変わりません。";
+"boost.hint_off" = "通常の表示も最大 %d nit まで明るくします。色は変わりません。";
 "boost.tick_help" = "目盛りは 600 nit です。それを超える分はブーストによるものです";
 "boost.error_preset" = "「Apple Display (P3-600 nits)」プリセットが見つかりません";
 "boost.error_unresponsive" = "corebrightnessd が応答しません。sudo killall corebrightnessd を実行してください";
@@ -41,7 +39,7 @@
 "settings.launch_at_login" = "ログイン時に開く";
 "settings.login_needs_approval" = "「システム設定 › 一般 › ログイン項目」で EasyDisplay を許可してください。";
 "settings.boost_at_launch" = "起動時にブーストを戻す";
-"settings.thermal" = "温度保護";
+"settings.thermal" = "明るさの上限";
 
 "update.kind_release" = "正式版";
 "update.kind_prerelease" = "プレリリース";
@@ -73,31 +71,22 @@
 "update.error.untrusted" = "ダウンロードしたファイルは EasyDisplay の開発者が署名したものではないため、インストールしませんでした。";
 "update.error.unsigned" = "この EasyDisplay は署名されていないため、アップデートを検証できません。GitHub から新しいバージョンをダウンロードしてください。";
 "update.error.not_writable" = "EasyDisplay は現在の場所では自分自身を置き換えられません。「アプリケーション」フォルダに移動してから、もう一度お試しください。";
-"about.links" = "リンク";
 "about.github" = "GitHub でソースコードを見る";
 "about.changelog" = "更新履歴";
 "about.issues" = "問題を報告";
-"settings.startup" = "起動";
 "settings.launch_at_login_hint" = "Mac にログインしたときに EasyDisplay を開きます。";
 "update.automatic_hint" = "起動時とその後 6 時間ごとに確認し、新しいバージョンがあればお知らせします。";
 "action.ok" = "OK";
 "update.available_body" = "EasyDisplay %1$@ が公開されました（現在のバージョンは %2$@）。アップデート中は EasyDisplay が再起動するため、ブースト中のディスプレイは一瞬通常の明るさに戻ります。";
 
 "settings.page.general" = "一般";
-"settings.page.general_subtitle" = "言語とログイン時の起動。";
 "settings.page.boost" = "XDR ブースト";
-"settings.page.boost_subtitle" = "内蔵ディスプレイを色を変えずに 600 nit を超えて最大 1000 nit まで明るくします。";
 "settings.page.monitor" = "モニタ";
-"settings.page.monitor_subtitle" = "明るさ・バックライト電力・ディスプレイ温度を毎秒記録します。";
 "settings.page.updates" = "アップデート";
-"settings.page.updates_subtitle" = "Apple の公証を受けた新しいバージョンを GitHub から取得します。";
 "settings.page.about" = "情報";
-"settings.page.about_subtitle" = "バージョンとソースコード。";
-"settings.current_brightness" = "現在の明るさ";
 "settings.current_preset" = "ディスプレイのプリセット";
 "settings.ambient_light" = "周囲の明るさ";
 "settings.no_builtin" = "内蔵ディスプレイがオフです（蓋を閉じているときなど）。";
-"settings.boost_behavior" = "ブースト中";
 
 "monitor.brightness" = "明るさ";
 "monitor.range.fiveMinutes" = "5 分";
@@ -117,13 +106,10 @@
 "monitor.clear_action" = "消去";
 "monitor.no_data" = "まだデータがありません";
 
-"display.summary_thermal" = "ブースト中 · 温度が高いため %d nit に制限";
-"settings.boost_at_launch_hint" = "次に EasyDisplay を開いたときにブーストを戻します。";
+"settings.boost_at_launch_hint" = "前回の終了時にオンだった場合に戻します。";
 "settings.boost_now" = "現在の状態";
 "settings.thermal_now" = "ディスプレイ温度";
-"settings.thermal_now_value" = "%1$@ °C · 上限 %2$d nit";
-"settings.thermal_value" = "%1$d °C から下げ、%2$d °C で %3$d nit";
-"settings.thermal_hint" = "プロセッサの排熱で温まるヒンジ付近ではなく、パネル自体の温度を見るので、高負荷でも明るさは下がりません。パネル本来の最大である %d nit より下げることはありません。バックライトを直接制御すると macOS 自身の温度管理を通らないため、パネルが熱くなったときは、ブーストで上乗せした分を EasyDisplay が自分で制限します。";
+"settings.thermal_hint" = "パネルが %1$d °C になると下げ始め、%2$d °C で %3$d nit にします。";
 
 "monitor.ambient" = "周囲の明るさ";
 "monitor.system_power" = "システム電力";
@@ -153,33 +139,29 @@
 "analysis.average_lux" = "平均の周囲の明るさ";
 "analysis.battery_time" = "バッテリー駆動";
 "analysis.no_data" = "この期間の記録はまだありません。";
-"analysis.hint" = "5 分ごとの要約から計算するため、直近の数秒は含まれない場合があります。";
 
 "monitor.retention" = "記録の保存期間";
-"monitor.retention_hint" = "毎秒のデータも要約も同じ期間保存し、それより古いものは削除します。1 日あたり約 400 KB です。";
-"monitor.data_hint" = "明るさ・バックライトとシステムの電力・ディスプレイ温度・周囲の明るさ・ブーストの状態を毎秒記録し、5 分ごとに 1 件のバイナリデータに圧縮してこの Mac のデータベースに保存します。外部には送信しません。";
-"settings.boost_footer" = "ブーストは内蔵ディスプレイを P3-600 プリセットに切り替え、macOS の明るさを最大に固定してからバックライトを直接制御します。システムの明るさが最大なら、HDR コンテンツによる明るさの変化（ちらつきの原因）は起きません。オフにする、終了する、またはクラッシュ後に開き直すと、元のプリセット・明るさ・自動調節に戻ります。";
+"monitor.retention_hint" = "1 日あたり約 400 KB です。";
+"monitor.data_hint" = "毎秒記録し、この Mac の中だけに保存します。";
+"settings.boost_footer" = "ブースト中、HDR ビデオは白より明るくなりません。オフにするか EasyDisplay を終了すると、元のプリセットと明るさに戻ります。";
 "settings.keys" = "明るさキー";
 "settings.keys_handle" = "明るさキーを EasyDisplay で処理";
-"settings.keys_hint" = "使用中のディスプレイ（内蔵・外部）の明るさを変え、その右上に明るさ（nit）を表示します。⌥⇧ で細かく調整できます。";
+"settings.keys_hint" = "使用中のディスプレイ（内蔵・外部）の明るさを変えます。⌥⇧ で細かく調整できます。";
 "settings.keys_access" = "アクセシビリティの許可";
-"settings.keys_access_ready" = "EasyDisplay がキーを受け取れます。";
-"settings.keys_ready" = "許可済み";
 "settings.keys_allow" = "許可…";
-"settings.keys_needed" = "macOS からキーを受け取るために必要です。許可しないと macOS が処理し、ブースト中は明るくするキーが効きません。";
+"settings.keys_needed" = "許可しないと、ブースト中は明るくするキーが効きません。";
 
-"tray.keys_title" = "明るさキーには「アクセシビリティ」の許可が必要です";
-"tray.keys_text" = "許可するまでは macOS が処理します。システムの明るさ表示が出て、ブースト中は macOS がバックライトを変えるため画面がちらつくことがあります。";
-"settings.boost_auto_hint" = "ブースト中は周囲の明るさに合わせて最大 %d nit まで調節し、光の状態ごとに選んだ明るさを学習します。";
-"curve.title" = "明るさの自動調節の学習";
+"tray.keys_title" = "明るさキーには許可が必要です";
+"tray.keys_text" = "「アクセシビリティ」を許可すると、EasyDisplay が明るさキーを受け取れます。それまでは、ブースト中にキーを押すと画面がちらつくことがあります。";
+"settings.boost_auto_hint" = "周囲の明るさに合わせ、選んだ明るさを学習します。";
 "curve.default" = "標準";
 "curve.learned" = "あなたの設定";
 "curve.now" = "現在 %1$@ lux · %2$d nit";
 "curve.points" = "学習した調整 %d 件";
-"curve.points_hint" = "それぞれ、ある光の状態で選んだ明るさです。";
 "curve.reset" = "すべて忘れる";
-"curve.footer" = "自動調節中に明るさを上げ下げすると、そのときの周囲の明るさに対する好みとして学習し、近い明るさにだけ反映します。暗い部屋で明るくしても、昼間まで明るくはなりません。周囲の明るさは実際に変わったとき（10% 明るい状態が 4 秒、20% 暗い状態が 8 秒続いたとき）にだけ追従し、明るさはなめらかに変わります。";
+"curve.footer" = "自動調節中に明るさを変えると、そのときの周囲の明るさでの好みとして覚え、近い明るさにだけ反映します。";
+"curve.dark" = "センサーにほとんど光が届いていないため、暗い場所で選んだ明るさを保ちます。部屋が明るい場合は、ノッチのカメラ横が覆われていないか確認してください。";
 
 "settings.logs" = "ログ";
-"settings.logs_hint" = "ブースト・明るさ・ディスプレイ・温度の変化を直近 %d 日分記録します。問題を報告するときに添付できます。";
+"settings.logs_hint" = "直近 %d 日分です。問題を報告するときに添付できます。";
 "settings.logs_open" = "フォルダを開く";

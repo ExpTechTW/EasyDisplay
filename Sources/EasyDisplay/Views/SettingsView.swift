@@ -12,13 +12,14 @@ struct GeneralPage: View {
         @Bindable var language = language
         @Bindable var settings = settings
         Form {
-            PageHeader(page: .general)
-
-            Section(L("settings.startup")) {
+            Section {
                 Toggle(isOn: Binding(get: { launchAtLogin }, set: { setLaunchAtLogin($0) })) {
                     Text(L("settings.launch_at_login"))
                     Text(loginMessage ?? L("settings.launch_at_login_hint"))
                         .foregroundStyle(loginMessage == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                }
+                Picker(L("language.title"), selection: $language.language) {
+                    ForEach(AppLanguage.allCases) { Text($0.displayName).tag($0) }
                 }
             }
 
@@ -27,26 +28,13 @@ struct GeneralPage: View {
                     Text(L("settings.keys_handle"))
                     Text(L("settings.keys_hint"))
                 }
-                if settings.handlesBrightnessKeys {
+                if settings.handlesBrightnessKeys, !manager.keysAvailable {
                     LabeledContent {
-                        if manager.keysAvailable {
-                            Label(L("settings.keys_ready"), systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
-                        } else {
-                            Button(L("settings.keys_allow")) {
-                                BrightnessKeys.requestAccess()
-                                BrightnessKeys.openAccessibilitySettings()
-                            }
-                        }
+                        Button(L("settings.keys_allow"), action: BrightnessKeys.askForAccess)
                     } label: {
                         Text(L("settings.keys_access"))
-                        Text(L(manager.keysAvailable ? "settings.keys_access_ready" : "settings.keys_needed"))
+                        Text(L("settings.keys_needed"))
                     }
-                }
-            }
-
-            Section {
-                Picker(L("language.title"), selection: $language.language) {
-                    ForEach(AppLanguage.allCases) { Text($0.displayName).tag($0) }
                 }
             }
 
@@ -93,51 +81,31 @@ struct GeneralPage: View {
 struct BoostPage: View {
     @Environment(DisplayManager.self) private var manager
     @Environment(AppSettings.self) private var settings
-    @Environment(\.locale) private var locale
 
     var body: some View {
         @Bindable var settings = settings
-        let hot = BuiltInDisplay.thermalRange, reduced = Int(BuiltInDisplay.macOSMaxNits)
+        let display = manager.builtInOnline ? manager.builtIn : nil
         Form {
-            PageHeader(page: .boost)
-
-            if let display = manager.builtIn, manager.builtInOnline {
-                let boosted = display.boost == .on || display.boost == .enabling
+            if let display {
                 Section {
-                    Toggle(isOn: Binding(get: { boosted }, set: { enabled in Task { await display.setBoost(enabled) } })) {
+                    Toggle(isOn: Binding(get: { display.isBoosting }, set: { enabled in Task { await display.setBoost(enabled) } })) {
                         Text(L("tray.boost"))
-                        Text(LF("boost.hint_off", Int(BuiltInDisplay.maxBoostNits)))
+                        Text(display.boostStatus ?? LF("boost.hint_off", Int(BuiltInDisplay.maxBoostNits)))
+                            .foregroundStyle(display.error == nil && !display.thermalLimited ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
                     }
                     .disabled(display.isTransitioning)
-                    // Only means something while boost is on: whether it comes back after a relaunch.
-                    if boosted {
-                        Toggle(isOn: $settings.restoreBoostAtLaunch) {
-                            Text(L("settings.boost_at_launch"))
-                            Text(L("settings.boost_at_launch_hint"))
-                        }
+                    HStack(spacing: 12) {
+                        Text(L("monitor.brightness"))
+                        Spacer()
+                        BuiltInSlider(display: display).frame(maxWidth: 260)
+                        Text("\(display.nits.whole) nit").monospacedDigit().foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
                     }
-                    if let error = display.error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    Toggle(isOn: $settings.restoreBoostAtLaunch) {
+                        Text(L("settings.boost_at_launch"))
+                        Text(L("settings.boost_at_launch_hint"))
                     }
-                }
-
-                Section(L("settings.boost_now")) {
-                    LabeledContent(L("settings.current_brightness")) {
-                        Text("\(Int(display.nits.rounded())) nit").monospacedDigit()
-                    }
-                    LabeledContent(L("settings.current_preset"), value: display.presetName)
-                    if display.boost == .on, let lux = display.lux {
-                        LabeledContent(L("settings.ambient_light")) {
-                            Text(Metric.ambient.format(lux) + " lux").monospacedDigit()
-                        }
-                    }
-                    if let celsius = display.celsius {
-                        LabeledContent(L("settings.thermal_now")) {
-                            Text(LF("settings.thermal_now_value", String(format: "%.1f", celsius), Int(display.thermalCeiling)))
-                                .monospacedDigit()
-                                .foregroundStyle(display.thermalLimited ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                        }
-                    }
+                } footer: {
+                    Footnote(L("settings.boost_footer"))
                 }
             } else {
                 Section {
@@ -145,71 +113,84 @@ struct BoostPage: View {
                 }
             }
 
-            Section(L("settings.boost_behavior")) {
+            Section {
                 Toggle(isOn: $settings.boostAutoBrightness) {
-                    Text(L("boost.auto"))
-                    Text(LF("settings.boost_auto_hint", Int(BuiltInDisplay.maxBoostNits)))
+                    Text(L("settings.boost_auto"))
+                    Text(L("settings.boost_auto_hint"))
                 }
-            }
-
-            if settings.boostAutoBrightness {
-                Section {
-                    let display = manager.builtInOnline ? manager.builtIn : nil
-                    let now = display.flatMap { display in
-                        display.boost == .on && display.followsAmbient ? display.lux.map { (lux: $0, nits: display.nits) } : nil
-                    }
-                    AutoCurveChart(curve: settings.autoCurve, now: now)
-                        .padding(.vertical, 6)
+                if settings.boostAutoBrightness {
+                    AutoCurveChart(curve: settings.autoCurve, display: display).padding(.vertical, 6)
                     LabeledContent {
                         Button(L("curve.reset")) { manager.builtIn?.resetLearning() ?? settings.autoCurve.reset() }
                             .disabled(settings.autoCurve.points.isEmpty)
                     } label: {
                         Text(LF("curve.points", settings.autoCurve.points.count))
-                        Text(L("curve.points_hint"))
                     }
-                } header: {
-                    Text(L("curve.title"))
-                } footer: {
-                    Text(L("curve.footer"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } footer: {
+                if settings.boostAutoBrightness {
+                    Footnote(L(display?.followsDarkness == true ? "curve.dark" : "curve.footer"))
                 }
             }
 
-            Section {
-                LabeledContent {
-                    Text(LF("settings.thermal_value", Int(hot.lowerBound), Int(hot.upperBound), reduced))
-                } label: {
-                    Text(L("settings.thermal"))
-                    Text(LF("settings.thermal_hint", reduced))
+            if let display {
+                Section {
+                    LabeledContent(L("settings.current_preset"), value: display.presetName)
+                    if display.boost == .on, let lux = display.lux {
+                        LabeledContent(L("settings.ambient_light"), value: Metric.ambient.format(lux) + " lux")
+                    }
+                    if let celsius = display.celsius {
+                        LabeledContent(L("settings.thermal_now"), value: decimals(celsius) + " °C")
+                    }
+                    LabeledContent {
+                        Text("\(display.thermalCeiling.whole) nit")
+                    } label: {
+                        let hot = BuiltInDisplay.thermalRange
+                        Text(L("settings.thermal"))
+                        Text(LF("settings.thermal_hint", Int(hot.lowerBound), Int(hot.upperBound), Int(BuiltInDisplay.macOSMaxNits)))
+                    }
+                } header: {
+                    Text(L("settings.boost_now"))
                 }
-            } footer: {
-                Text(L("settings.boost_footer"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .monospacedDigit()
             }
         }
+    }
+}
+
+/// Small print under a section.
+private struct Footnote: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            // In line with the section's own text.
+            .padding(.horizontal, 10)
     }
 }
 
 struct MonitorPage: View {
     @Environment(DisplayManager.self) private var manager
     @Environment(AppSettings.self) private var settings
-    @State private var chart: MonitorChartModel?
+    @State var chart: MonitorChartModel?
     @State private var confirmingClear = false
 
     var body: some View {
         @Bindable var settings = settings
         let monitor = manager.sensors
         Form {
-            PageHeader(page: .monitor)
-
             Section {
                 if let chart {
-                    MonitorCharts(monitor: monitor, model: chart, plotHeight: 90)
-                        .padding(.vertical, 6)
+                    MonitorCharts(monitor: monitor, model: chart).padding(.vertical, 6)
                 }
             }
 
@@ -227,10 +208,7 @@ struct MonitorPage: View {
             } header: {
                 Text(L("monitor.data"))
             } footer: {
-                Text(L("monitor.data_hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Footnote(L("monitor.data_hint"))
             }
         }
         .confirmationDialog(L("monitor.clear_confirm"), isPresented: $confirmingClear) {
@@ -253,8 +231,6 @@ struct UpdatesPage: View {
 
     var body: some View {
         Form {
-            PageHeader(page: .updates)
-
             Section {
                 LabeledContent(L("update.current")) {
                     HStack(spacing: 8) {
@@ -276,9 +252,7 @@ struct UpdatesPage: View {
                 }
             } footer: {
                 if let last = updater.preferences.lastCheck, updater.unavailableReason == nil {
-                    Text(LF("update.last_checked", last.formatted(.dateTime.month().day().hour().minute().locale(language.language.locale))))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Footnote(LF("update.last_checked", last.formatted(.dateTime.month().day().hour().minute().locale(language.language.locale))))
                 }
             }
 
@@ -355,22 +329,18 @@ struct AboutPage: View {
                 .padding(.vertical, 6)
             }
 
-            Section(L("about.links")) {
-                link(L("about.github"), symbol: "chevron.left.forwardslash.chevron.right", path: "")
-                link(L("about.changelog"), symbol: "doc.text", path: "/releases")
-                link(L("about.issues"), symbol: "exclamationmark.bubble", path: "/issues")
+            Section {
+                link(L("about.github"), path: "")
+                link(L("about.changelog"), path: "/releases")
+                link(L("about.issues"), path: "/issues")
             }
         }
     }
 
-    private func link(_ title: String, symbol: String, path: String) -> some View {
+    private func link(_ title: String, path: String) -> some View {
         let repository = updater.build.repository ?? "ExpTechTW/EasyDisplay"
         return Link(destination: URL(string: "https://github.com/\(repository)\(path)")!) {
-            LabeledContent {
-                Image(systemName: "arrow.up.forward.square").foregroundStyle(.secondary)
-            } label: {
-                Label(title, systemImage: symbol)
-            }
+            LabeledContent(title) { Image(systemName: "arrow.up.forward") }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

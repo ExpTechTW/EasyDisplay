@@ -47,7 +47,7 @@ import Testing
     @Test func pagesAndRangesHaveTheirStrings() throws {
         let english = try table("en")
         for page in SettingsPage.allCases {
-            #expect(english["settings.page.\(page.rawValue)"] != nil && english["settings.page.\(page.rawValue)_subtitle"] != nil, "\(page)")
+            #expect(english["settings.page.\(page.rawValue)"] != nil, "\(page)")
         }
         for range in MonitorRange.allCases {
             #expect(english["monitor.range.\(range.rawValue)"] != nil && english["monitor.span.\(range.rawValue)"] != nil, "\(range)")
@@ -60,12 +60,12 @@ import Testing
     @Test func switchingLanguageChangesStringsImmediately() {
         defer { AppLanguage.stored.apply() }
         AppLanguage.japanese.apply()
-        #expect(L("tray.brightness") == "明るさ")
+        #expect(L("monitor.brightness") == "明るさ")
         AppLanguage.traditionalChinese.apply()
-        #expect(L("tray.brightness") == "亮度")
+        #expect(L("monitor.brightness") == "亮度")
         #expect(LF("language.system", "English") == "跟隨系統（English）")
         AppLanguage.english.apply()
-        #expect(L("tray.brightness") == "Brightness")
+        #expect(L("monitor.brightness") == "Brightness")
         #expect(L("no.such.key") == "no.such.key")
     }
 

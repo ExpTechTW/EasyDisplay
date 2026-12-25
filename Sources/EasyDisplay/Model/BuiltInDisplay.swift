@@ -168,6 +168,11 @@ final class BuiltInDisplay: Identifiable {
         settings.boostAutoBrightness && lux != nil
     }
 
+    /// Following the ambient light, but there's none to follow: a dark room, or something covers the sensor.
+    var followsDarkness: Bool {
+        boost == .on && followsAmbient && (lux ?? 0) < AmbientLight.darkness
+    }
+
     /// Auto-brightness as it affects the display now: EasyDisplay's own while boosted, the system's otherwise.
     var autoBrightnessActive: Bool {
         boost == .on ? followsAmbient : autoBrightness
@@ -200,20 +205,18 @@ final class BuiltInDisplay: Identifiable {
         boost == .enabling || boost == .disabling
     }
 
-    /// The line under the display's name.
-    var summary: String {
+    /// Boost is on, or on its way.
+    var isBoosting: Bool {
+        boost == .on || boost == .enabling
+    }
+
+    /// What there is to say about boost: what it's busy with, what holds it back, or why it didn't start.
+    var boostStatus: String? {
         switch boost {
-        case .off: LF(autoBrightness ? "display.summary_auto" : "display.summary_manual", presetName)
-        case .enabling: L("display.summary_enabling")
-        case .on:
-            if thermalLimited {
-                LF("display.summary_thermal", Int(thermalCeiling.rounded()))
-            } else if followsAmbient, let lux {
-                LF("display.summary_boost_auto", Int(lux.rounded()))
-            } else {
-                L("display.summary_boost")
-            }
-        case .disabling: L("display.summary_disabling")
+        case .off: error
+        case .enabling: L("display.enabling")
+        case .on: thermalLimited ? LF("display.thermal", thermalCeiling.whole) : nil
+        case .disabling: L("display.disabling")
         }
     }
 

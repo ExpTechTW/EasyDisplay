@@ -6,27 +6,25 @@
 "language.title" = "Language";
 "language.system" = "System (%@)";
 
-"tray.brightness" = "Brightness";
 "tray.boost" = "XDR Boost";
 "tray.monitor" = "Monitor";
 "tray.no_displays" = "No displays detected";
 
 "display.builtin" = "Built-in Display";
 "display.external" = "External Display %d";
-"display.summary_auto" = "Auto-brightness · %@";
-"display.summary_manual" = "Manual brightness · %@";
-"display.summary_enabling" = "Switching to Boost…";
-"display.summary_boost" = "Boosted · backlight driven directly";
-"display.summary_boost_auto" = "Boosted · ambient light %d lux";
-"display.summary_disabling" = "Restoring display settings…";
 
 "control.detecting" = "Detecting…";
 "control.system" = "System brightness control";
 "control.ddc" = "Controlled over DDC/CI";
 "control.unsupported" = "Brightness can't be changed";
 
+"display.enabling" = "Turning on…";
+"display.disabling" = "Restoring display settings…";
+"display.thermal" = "Display is warm, held at %d nits for now";
+"display.ambient" = "Ambient light %d lux";
+"settings.boost_auto" = "Auto-brightness while boosted";
 "boost.auto" = "Auto-brightness";
-"boost.hint_off" = "Raises the backlight so everyday content reaches up to %d nits. Colors stay the same.";
+"boost.hint_off" = "Everyday content reaches up to %d nits. Colors stay the same.";
 "boost.tick_help" = "The mark is 600 nits; Boost provides everything above it";
 "boost.error_preset" = "The “Apple Display (P3-600 nits)” preset wasn't found";
 "boost.error_unresponsive" = "corebrightnessd isn't responding. Run: sudo killall corebrightnessd";
@@ -41,7 +39,7 @@
 "settings.launch_at_login" = "Open at login";
 "settings.login_needs_approval" = "Allow EasyDisplay in System Settings › General › Login Items.";
 "settings.boost_at_launch" = "Turn Boost back on at launch";
-"settings.thermal" = "Thermal protection";
+"settings.thermal" = "Brightness limit";
 
 "update.kind_release" = "Release";
 "update.kind_prerelease" = "Pre-release";
@@ -73,31 +71,22 @@
 "update.error.untrusted" = "The download isn't signed by EasyDisplay's developer, so it wasn't installed.";
 "update.error.unsigned" = "This copy of EasyDisplay isn't signed, so it can't check an update. Download the new version from GitHub.";
 "update.error.not_writable" = "EasyDisplay can't replace itself where it is. Move it to the Applications folder, then try again.";
-"about.links" = "Links";
 "about.github" = "View Source on GitHub";
 "about.changelog" = "Changelog";
 "about.issues" = "Report a Problem";
-"settings.startup" = "Startup";
 "settings.launch_at_login_hint" = "Opens EasyDisplay when you log in.";
 "update.automatic_hint" = "Checks when EasyDisplay starts and every 6 hours after, and tells you when a new version is out.";
 "action.ok" = "OK";
 "update.available_body" = "EasyDisplay %1$@ is out; you have %2$@. Updating restarts EasyDisplay, so a boosted display returns to its normal brightness for a moment.";
 
 "settings.page.general" = "General";
-"settings.page.general_subtitle" = "Language and opening at login.";
 "settings.page.boost" = "XDR Boost";
-"settings.page.boost_subtitle" = "Drive the built-in display past 600 nits, up to 1000, without changing its colors.";
 "settings.page.monitor" = "Monitor";
-"settings.page.monitor_subtitle" = "Brightness, backlight power and display temperature, recorded every second.";
 "settings.page.updates" = "Updates";
-"settings.page.updates_subtitle" = "New versions from GitHub, notarized by Apple.";
 "settings.page.about" = "About";
-"settings.page.about_subtitle" = "Version and source code.";
-"settings.current_brightness" = "Brightness now";
 "settings.current_preset" = "Display preset";
 "settings.ambient_light" = "Ambient light";
 "settings.no_builtin" = "The built-in display is off, e.g. with the lid closed.";
-"settings.boost_behavior" = "While Boosted";
 
 "monitor.brightness" = "Brightness";
 "monitor.range.fiveMinutes" = "5 min";
@@ -117,13 +106,10 @@
 "monitor.clear_action" = "Clear";
 "monitor.no_data" = "No data yet";
 
-"display.summary_thermal" = "Boosted · held at %d nits while the display is warm";
-"settings.boost_at_launch_hint" = "Boost comes back on the next time EasyDisplay opens.";
+"settings.boost_at_launch_hint" = "If it was on when EasyDisplay last quit.";
 "settings.boost_now" = "Now";
 "settings.thermal_now" = "Display temperature";
-"settings.thermal_now_value" = "%1$@ °C · up to %2$d nits";
-"settings.thermal_value" = "Lowers from %1$d °C, %3$d nits at %2$d °C";
-"settings.thermal_hint" = "Follows the panel's own temperature, not the area by the hinge that the processor's exhaust warms, so heavy load doesn't lower the brightness; never below %d nits, the panel's own maximum. Driving the backlight directly bypasses macOS's own thermal management, so EasyDisplay limits what boost adds itself when the panel gets hot.";
+"settings.thermal_hint" = "Lowers from %1$d °C, to %3$d nits when the panel is at %2$d °C.";
 
 "monitor.ambient" = "Ambient light";
 "monitor.system_power" = "System power";
@@ -153,33 +139,29 @@
 "analysis.average_lux" = "Average ambient light";
 "analysis.battery_time" = "On battery";
 "analysis.no_data" = "Nothing recorded in this period yet.";
-"analysis.hint" = "From the five-minute summaries, so the latest few seconds may not be in yet.";
 
 "monitor.retention" = "Keep history for";
-"monitor.retention_hint" = "Every second and its summaries alike; older is deleted. About 400 KB a day.";
-"monitor.data_hint" = "Brightness, backlight and system power, display temperature, ambient light and boost are recorded every second, compressed into one binary block per five minutes and kept in a database on this Mac. Nothing is sent anywhere.";
-"settings.boost_footer" = "Boost switches the built-in display to the P3-600 preset, pins macOS's brightness at its maximum and drives the backlight directly; with the system at maximum, HDR content can't start the brightness ramps that made the screen flicker. Turning boost off, quitting, or reopening after a crash restores the preset, brightness and auto-brightness you had.";
+"monitor.retention_hint" = "About 400 KB a day.";
+"monitor.data_hint" = "Recorded once a second and kept only on this Mac.";
+"settings.boost_footer" = "While boosted, HDR video doesn't get brighter than white. Turning Boost off or quitting EasyDisplay restores the display preset and brightness you had.";
 "settings.keys" = "Brightness Keys";
 "settings.keys_handle" = "Handle the brightness keys";
-"settings.keys_hint" = "The keys change the display you're working on, built-in or external, and its brightness shows at its top right, in nits. ⌥⇧ steps finer.";
+"settings.keys_hint" = "They change the display you're working on, built-in or external. ⌥⇧ steps finer.";
 "settings.keys_access" = "Accessibility access";
-"settings.keys_access_ready" = "EasyDisplay can take the keys.";
-"settings.keys_ready" = "Allowed";
 "settings.keys_allow" = "Allow…";
-"settings.keys_needed" = "Needed to take the keys from macOS. Without it macOS handles them, and while boosted the brightness-up key does nothing.";
+"settings.keys_needed" = "Without it, the brightness-up key does nothing while boosted.";
 
-"tray.keys_title" = "The brightness keys need Accessibility access";
-"tray.keys_text" = "Until EasyDisplay is allowed, macOS handles them: its own indicator appears, and while boosted the screen can flicker as macOS changes the backlight.";
-"settings.boost_auto_hint" = "While boosted, brightness follows the ambient light up to %d nits, and learns the brightness you choose for each kind of lighting.";
-"curve.title" = "Learned Auto-Brightness";
+"tray.keys_title" = "Brightness Keys Need Access";
+"tray.keys_text" = "Allow Accessibility so EasyDisplay can take the brightness keys. Until then, pressing them while boosted may make the screen flicker.";
+"settings.boost_auto_hint" = "Follows the ambient light and learns the brightness you choose in it.";
 "curve.default" = "Default";
 "curve.learned" = "Yours";
 "curve.now" = "Now %1$@ lux · %2$d nit";
 "curve.points" = "%d learned adjustments";
-"curve.points_hint" = "Each is the brightness you chose for one kind of lighting.";
 "curve.reset" = "Forget";
-"curve.footer" = "Turning the brightness up or down while it follows the light teaches it that brightness for the light around you then, and only near it: brighter in a dark room doesn't mean brighter in daylight. The light level only changes after the room really changes (10% brighter for 4 s, 20% darker for 8 s), and the brightness eases to it.";
+"curve.footer" = "Adjust the brightness while it follows the light, and it remembers your choice for that light and light like it.";
+"curve.dark" = "The sensor sees almost no light now, so the brightness stays as you set it for the dark. If the room is lit, check that nothing covers the notch beside the camera.";
 
 "settings.logs" = "Logs";
-"settings.logs_hint" = "Records changes to Boost, brightness, displays and temperature, for the last %d days. Attach them when you report a problem.";
+"settings.logs_hint" = "The last %d days. Attach them when you report a problem.";
 "settings.logs_open" = "Open Folder";

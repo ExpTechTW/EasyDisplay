@@ -53,24 +53,28 @@ struct MonitorAnalysisSection: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if let result, result.summary.recorded > 0 {
                 let summary = result.summary
-                HStack(spacing: 8) {
-                    StatTile(
+                HStack(alignment: .top, spacing: 12) {
+                    Stat(
                         label: L("analysis.boost_time"),
                         value: duration(summary.boosted),
                         detail: LF("analysis.share_of_recorded", share(summary.boosted, of: summary.recorded))
                     )
-                    StatTile(
+                    Divider()
+                    Stat(
                         label: L("analysis.energy"),
-                        value: String(format: "%.1f Wh", summary.backlightWh),
+                        value: decimals(summary.backlightWh) + " Wh",
                         detail: summary.systemWh > 0 ? LF("analysis.share_of_system", share(summary.backlightWh, of: summary.systemWh)) : " "
                     )
-                    StatTile(
+                    Divider()
+                    Stat(
                         label: L("analysis.average_brightness"),
-                        value: summary.averageNits.map { "\(Int($0.rounded())) nit" } ?? "—",
-                        detail: summary.peakNits.map { LF("analysis.peak", "\(Int($0.rounded())) nit") } ?? " "
+                        value: summary.averageNits.map { "\($0.whole) nit" } ?? "—",
+                        detail: summary.peakNits.map { LF("analysis.peak", "\($0.whole) nit") } ?? " "
                     )
                 }
                 .padding(.vertical, 2)
@@ -80,13 +84,13 @@ struct MonitorAnalysisSection: View {
 
                 LabeledContent(L("analysis.recorded"), value: duration(summary.recorded))
                 LabeledContent(L("analysis.boost_energy")) {
-                    Text(String(format: "%.1f Wh", summary.boostWh)).monospacedDigit()
+                    Text(decimals(summary.boostWh) + " Wh").monospacedDigit()
                 }
                 LabeledContent(L("analysis.average_power")) {
-                    Text(summary.averageBacklightWatts.map { String(format: "%.2f W", $0) } ?? "—").monospacedDigit()
+                    Text(summary.averageBacklightWatts.map { decimals($0, 2) + " W" } ?? "—").monospacedDigit()
                 }
                 LabeledContent(L("analysis.peak_temperature")) {
-                    Text(summary.peakCelsius.map { String(format: "%.1f °C", $0) } ?? "—").monospacedDigit()
+                    Text(summary.peakCelsius.map { decimals($0) + " °C" } ?? "—").monospacedDigit()
                 }
                 LabeledContent(L("analysis.thermal_time"), value: duration(summary.thermalLimited))
                 LabeledContent(L("analysis.average_lux")) {
@@ -98,11 +102,6 @@ struct MonitorAnalysisSection: View {
             }
         } header: {
             Text(L("analysis.title"))
-        } footer: {
-            Text(L("analysis.hint"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .task(id: Source(period: period, historyVersion: monitor.historyVersion)) {
             while !Task.isCancelled {
@@ -144,20 +143,18 @@ func durationText(_ seconds: TimeInterval, locale: Locale) -> String {
 }
 
 /// A number the analysis leads with: its label, the value, and one line of context.
-private struct StatTile: View {
+private struct Stat: View {
     let label: String
     let value: String
     let detail: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 20, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(detail).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+            Text(label).font(.callout).foregroundStyle(.secondary)
+            Text(value).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -173,7 +170,7 @@ private struct EnergyChart: View {
         let normal = L("analysis.energy_normal"), boost = L("analysis.energy_boost")
         let unit: Calendar.Component = bar == 3600 ? .hour : .day
         VStack(alignment: .leading, spacing: 6) {
-            Text(L("analysis.energy_chart")).font(.caption).foregroundStyle(.secondary)
+            Text(L("analysis.energy_chart"))
             Chart {
                 ForEach(bars) { bar in
                     BarMark(x: .value("time", bar.start, unit: unit), y: .value("Wh", bar.normalWh), width: .ratio(0.7))
@@ -182,7 +179,7 @@ private struct EnergyChart: View {
                         .foregroundStyle(by: .value("kind", boost))
                 }
             }
-            .chartForegroundStyleScale([normal: Metric.power.color, boost: Metric.brightness.color])
+            .chartForegroundStyleScale([normal: Color.accentColor.opacity(0.35), boost: Color.accentColor])
             .chartLegend(position: .top, alignment: .leading)
             // Whole hours or days, so the current one's bar sits inside the plot instead of running past it.
             .chartXScale(domain: floor(start, unit)...ceiling(end, unit))
@@ -198,7 +195,7 @@ private struct EnergyChart: View {
                     AxisValueLabel { Text("\(value.as(Double.self).map { String(format: "%g", $0) } ?? "") Wh") }
                 }
             }
-            .frame(height: 150)
+            .frame(height: 130)
         }
         .padding(.vertical, 4)
     }
@@ -220,20 +217,20 @@ private struct DistributionChart: View {
     var body: some View {
         let longest = max(bands.map(\.seconds).max() ?? 0, 1)
         VStack(alignment: .leading, spacing: 6) {
-            Text(L("analysis.distribution")).font(.caption).foregroundStyle(.secondary)
+            Text(L("analysis.distribution"))
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
                 ForEach(bands) { band in
                     GridRow {
-                        Text("\(Int(band.lower))–\(Int(band.lower + BrightnessBand.width)) nit")
+                        Text(verbatim: "\(Int(band.lower))–\(Int(band.lower + BrightnessBand.width)) nit")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .gridColumnAlignment(.trailing)
                         GeometryReader { geometry in
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(Metric.brightness.color)
+                                .fill(.tint)
                                 .frame(width: band.seconds > 0 ? max(geometry.size.width * band.seconds / longest, 3) : 0)
                         }
-                        .frame(height: 12)
+                        .frame(height: 8)
                         Text(band.seconds > 0 ? durationText(band.seconds, locale: locale) : "—")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -246,24 +243,3 @@ private struct DistributionChart: View {
         .padding(.vertical, 4)
     }
 }
-
-#if DEBUG
-/// Lets layout snapshots show the analysis charts with data of their choosing.
-struct AnalysisChartsPreview: View {
-    let energy: [EnergyBar]
-    let bands: [BrightnessBand]
-    let bar: Int
-    let start: Date
-    let end: Date
-
-    var body: some View {
-        Form {
-            Section {
-                EnergyChart(bars: energy, bar: bar, start: start, end: end)
-                DistributionChart(bands: bands, locale: Locale(identifier: "zh-Hant"))
-            }
-        }
-        .formStyle(.grouped)
-    }
-}
-#endif

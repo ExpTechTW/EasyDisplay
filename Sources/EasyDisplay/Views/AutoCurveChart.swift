@@ -5,65 +5,69 @@ import SwiftUI
 /// choices themselves, and where the display is now.
 struct AutoCurveChart: View {
     let curve: AutoBrightnessCurve
-    /// The light level followed now and the brightness it gives, while boosted.
-    let now: (lux: Double, nits: Double)?
+    let display: BuiltInDisplay?
 
-    private static let luxRange = 0.1...20_000.0
-    /// Where the curves are drawn, with the default curve's brightness there, which never changes.
-    private static let samples = stride(from: -1.0, through: log10(20_000), by: 0.05).map { x in
-        (lux: pow(10, x), defaultNits: AmbientLight.nits(atLog10Lux: x))
-    }
+    /// From a little under darkness, which leaves room for its label, to 20,000 lux.
+    private static let range = 0.5...20_000.0
+    /// log10(lux).
+    private static let samples = Array(stride(from: log10(range.lowerBound), through: log10(range.upperBound), by: 0.05))
 
     var body: some View {
-        let defaultLabel = L("curve.default"), learnedLabel = L("curve.learned")
+        let standard = L("curve.default"), learned = L("curve.learned")
         Chart {
-            ForEach(Self.samples, id: \.lux) { sample in
-                LineMark(x: .value("lux", sample.lux), y: .value("nit", sample.defaultNits), series: .value("curve", defaultLabel))
-                    .foregroundStyle(by: .value("curve", defaultLabel))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
-                LineMark(x: .value("lux", sample.lux), y: .value("nit", curve.nits(forLux: sample.lux)), series: .value("curve", learnedLabel))
-                    .foregroundStyle(by: .value("curve", learnedLabel))
+            ForEach(Self.samples, id: \.self) { x in
+                LineMark(x: .value("lux", pow(10, x)), y: .value("nit", AmbientLight.nits(atLog10Lux: x)), series: .value("curve", standard))
+                    .foregroundStyle(by: .value("curve", standard))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                LineMark(x: .value("lux", pow(10, x)), y: .value("nit", curve.nits(atLog10Lux: x)), series: .value("curve", learned))
+                    .foregroundStyle(by: .value("curve", learned))
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
             ForEach(curve.points, id: \.date) { point in
-                // A ring in the surface color keeps each choice clear of the line it sits on.
-                PointMark(x: .value("lux", max(point.lux, 0.1)), y: .value("nit", point.nits))
-                    .foregroundStyle(Color(nsColor: .windowBackgroundColor))
-                    .symbolSize(90)
-                PointMark(x: .value("lux", max(point.lux, 0.1)), y: .value("nit", point.nits))
-                    .foregroundStyle(Metric.brightness.color)
-                    .symbolSize(40)
-            }
-            if let now {
-                RuleMark(x: .value("lux", max(now.lux, 0.1)))
-                    .foregroundStyle(.secondary.opacity(0.5))
-                    .lineStyle(StrokeStyle(lineWidth: 1))
-                    .annotation(position: .top, alignment: .leading, spacing: 2) {
-                        Text(LF("curve.now", Metric.ambient.format(now.lux), Int(now.nits.rounded())))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                PointMark(x: .value("lux", max(point.lux, AmbientLight.darkness)), y: .value("nit", point.nits)).foregroundStyle(.tint).symbolSize(36)
             }
         }
-        .chartForegroundStyleScale([defaultLabel: Color.secondary.opacity(0.6), learnedLabel: Metric.brightness.color])
+        .chartForegroundStyleScale([standard: Color.secondary.opacity(0.6), learned: Color.accentColor])
         .chartLegend(position: .top, alignment: .leading)
-        .chartXScale(domain: Self.luxRange, type: .log)
+        .chartXScale(domain: Self.range, type: .log)
         .chartYScale(domain: 0...BuiltInDisplay.maxBoostNits)
         .chartXAxis {
-            AxisMarks(values: [0.1, 1, 10, 100, 1000, 10000]) { value in
+            AxisMarks(values: [1, 10, 100, 1000, 10000]) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                AxisValueLabel {
-                    if let lux = value.as(Double.self) { Text(lux < 1 ? "0.1" : "\(Int(lux)) lux") }
-                }
+                AxisValueLabel(anchor: .top, collisionResolution: .disabled) { Text(verbatim: "\(value.as(Int.self) ?? 0) lux").fixedSize() }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .trailing, values: [0, 250, 500, 750, 1000]) { value in
+            AxisMarks(position: .trailing, values: [0, 500, 1000]) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                AxisValueLabel { Text("\(value.as(Int.self) ?? 0)") }
+                AxisValueLabel { Text(verbatim: "\(value.as(Int.self) ?? 0) nit") }
             }
         }
-        .frame(height: 200)
-        .accessibilityLabel(L("curve.title"))
+        .chartOverlay { proxy in
+            if let display { Now(display: display, proxy: proxy) }
+        }
+        .frame(height: 180)
+        .accessibilityLabel(L("settings.boost_auto"))
+    }
+}
+
+/// The light level followed now and the brightness it gives, over the chart, so it moves without redrawing it.
+private struct Now: View {
+    let display: BuiltInDisplay
+    let proxy: ChartProxy
+
+    var body: some View {
+        if display.boost == .on, display.followsAmbient, let lux = display.lux {
+            GeometryReader { geometry in
+                if let plot = proxy.plotFrame.map({ geometry[$0] }), let x = proxy.position(forX: max(lux, AmbientLight.darkness)) {
+                    Rectangle().fill(.secondary).frame(width: 1, height: plot.height).position(x: plot.minX + x, y: plot.midY)
+                    Text(LF("curve.now", Metric.ambient.format(lux), display.nits.whole))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
