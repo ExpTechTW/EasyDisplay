@@ -1,103 +1,88 @@
 import CoreGraphics
 import Foundation
-import IOKit
 
 /// Holds the built-in backlight while boosted, on a queue of its own, so neither a busy main thread nor SwiftUI can
 /// delay it, and makes every change to it an eased one.
 ///
-/// The framebuffer sends a message whenever its brightness properties change, so a level written elsewhere
-/// (corebrightnessd reacting to the pinned slider, a preset switch, wake) is written back as soon as it lands, within
-/// about a millisecond, before the panel shows it. The system still decides when the display is off (sleep, the lid,
-/// lock): it's left off until the system turns it on, then back where it was. The dimming before display sleep is
-/// followed down, eased, and eased back up when the user returns.
+/// Only one side may move the backlight at a time: two writers, each putting its own level back, are what a flicker is.
 ///
-/// Moving, the level takes one eased step 30 times a second; holding still, it's only checked twice a second, in case
-/// a change came without a message.
+/// - **Holding**: EasyDisplay has it. The framebuffer sends a message whenever its properties change, so a level written
+///   elsewhere (corebrightnessd reacting to the pinned slider, a preset switch, wake) is written back within about a
+///   millisecond, before the panel shows it.
+/// - **Following**: macOS has it, while it dims the display before sleep and brings it back when the user returns. It
+///   writes only the level, about a hundred times a second, and the panel shows the lower of level and cap; so with the
+///   cap left at EasyDisplay's level, macOS's own smooth ramps show, down and back up to where they left, and there's
+///   nothing to write. EasyDisplay takes over again once macOS is done.
+/// - **Off**: the system decides when the display is off (sleep, the lid, lock). It's left off until the system turns
+///   it on, then goes back where it was.
 ///
 /// The main thread only sets the goal, and hears back when the level has visibly changed (at most 10 times a second)
 /// or something else wrote it.
 final class BacklightDriver: @unchecked Sendable {
-    /// How fast the level eases to its goal, as a time constant (63% of the way, on a log scale so it looks even at
-    /// any brightness). The slider and keys are quick; ambient light changes are slow, brightening faster than
+    /// How fast the level eases to its goal, as a time constant in seconds: 63% of the way, on a log scale so it looks
+    /// even at any brightness. The slider and keys are quick; ambient light changes are slow, brightening faster than
     /// dimming, as macOS's own auto-brightness.
-    enum Pace: Sendable {
-        /// The slider and keys, and the dimming before display sleep.
-        case quick
+    enum Pace: Double, Sendable {
+        /// The slider and keys, and coming back from the dimming before display sleep.
+        case quick = 0.08
         /// Down to what macOS can show, before handing it the backlight: a short fade, as macOS changes brightness itself.
-        case handOver
-        case brighten, dim
-
-        var seconds: Double {
-            switch self {
-            case .quick: 0.08
-            case .handOver: 0.15
-            case .brighten: 1
-            case .dim: 3
-            }
-        }
-
-        /// The share of the remaining distance covered each tick.
-        var fraction: Double {
-            switch self {
-            case .quick: Self.quickFraction
-            case .handOver: Self.handOverFraction
-            case .brighten: Self.brightenFraction
-            case .dim: Self.dimFraction
-            }
-        }
-
-        private static let quickFraction = share(Pace.quick.seconds)
-        private static let handOverFraction = share(Pace.handOver.seconds)
-        private static let brightenFraction = share(Pace.brighten.seconds)
-        private static let dimFraction = share(Pace.dim.seconds)
-
-        private static func share(_ seconds: Double) -> Double {
-            1 - exp(-1 / (BacklightDriver.ticksPerSecond * seconds))
-        }
+        case handOver = 0.15
+        case brighten = 1
+        case dim = 3
     }
 
     enum Event: Sendable {
         /// Something else wrote the level; it has been written back.
-        case overwritten(Double)
+        case overwritten
         case off, on
-        /// The system started dimming the display before it sleeps, or stopped because the user is back.
+        /// The system started dimming the display before it sleeps, or is done bringing it back.
         case dimming, undimmed
         /// Writes elsewhere over the last stretch, and how visible they were.
         case interference(Interference)
     }
 
-    /// Writes from elsewhere, gathered over a stretch of time so a ramp of a hundred writes a second is one line in the
-    /// log. Something else's level only shows for as long as it takes to write ours back, and not at all when our cap
-    /// (BLNitsCap) stayed below it: the panel shows the lower of the two.
+    /// Writes from elsewhere that were written back, gathered over a stretch of time so a ramp of a hundred writes a
+    /// second is one line in the log. Times are in seconds.
     struct Interference: Sendable {
         var writes = 0
         /// Writes the panel could show: the lower of level and cap more than 2% away from ours. A higher level under our
         /// own cap doesn't show; corebrightnessd writes the level alone after wake and while the slider is pinned.
         var visible = 0
         /// The level furthest from ours that showed, and ours at the time.
-        var worst: (level: Double, held: Double)?
-        /// The longest a foreign level stayed on screen before it was written back, in milliseconds.
-        var longestMilliseconds = 0.0
-        var first: UInt64 = 0
-        var last: UInt64 = 0
-        /// What the driver was doing: holding, easing to a goal, following the dimming, handing over.
-        var during: String = ""
+        var worst: (shown: Double, held: Double)?
+        /// The longest a foreign level stayed on screen before it was written back.
+        var longest = 0.0
+        var first: Double
+        var last: Double
+        /// Whether the level was on its way to a goal, rather than holding still.
+        let moving: Bool
     }
 
     private enum State {
-        case stopped, holding, off
+        case stopped, holding, following, off
     }
 
-    static let ticksPerSecond = 30.0
+    /// One step per refresh of the ProMotion panel, so an easing level is as smooth as macOS's own ramps.
+    private static let frame = 1 / 120.0
+    /// A step smaller than this can't be seen and waits for the next frame: a slow ramp costs only the writes it needs.
+    private static let smallestStep = 0.003
     /// Holding still, a write that came without a message is still caught this often.
     private static let idleCheck = 0.5
-    /// The UI shows whole nits; it hears about the ramp this often at most.
-    private static let reportInterval: UInt64 = 100_000_000
-    /// The main thread hears about writes elsewhere this often at most; corebrightnessd ramps write 120 times a second.
-    private static let overwriteReportInterval: UInt64 = 250_000_000
+    /// The same without the framebuffer's messages.
+    private static let polling = 1 / 30.0
+    /// Between two reads while watching closely.
+    private static let closeCheck = 0.0001
+    /// The main thread hears about a moving level, and about writes elsewhere, this often at most.
+    private static let reportInterval = 0.1, overwriteReportInterval = 0.25
+    /// A burst of writes elsewhere ends once none has come for this long.
+    private static let interferenceGap = 1.0
+    /// macOS's ramps write every 10 ms or so: this long without a write, and it's done.
+    private static let rampGap = 0.25
     /// No keyboard or pointer input for this long, a falling level from elsewhere is the dimming before display sleep.
     static let idleBeforeDimming: TimeInterval = 10
-    private let framebuffer: BuiltInFramebuffer
+
+    private let backlight: any Backlight
+    private let userIdle: @Sendable () -> TimeInterval
     private let queue = DispatchQueue(label: "EasyDisplay.backlight", qos: .userInteractive)
     private let onLevel: @MainActor @Sendable (Double) -> Void
     private let onEvent: @MainActor @Sendable (Event) -> Void
@@ -105,181 +90,173 @@ final class BacklightDriver: @unchecked Sendable {
     // Only touched on `queue`.
     private var state = State.stopped
     private var timer: DispatchSourceTimer?
-    private var timerIsFast = false
-    private var notificationPort: IONotificationPortRef?
-    private var notification: io_object_t = 0
-    /// The level written now, and where it's easing to.
+    private var timerInterval = 0.0
+    private var observer: AnyObject?
+    /// The level on screen, and where it's easing to.
     private var current = 0.0
     private var goal = 0.0
     private var pace = Pace.quick
-    /// While the system dims the display before it sleeps: the level it has dimmed to, which the level follows down.
-    private var dimmedTo: Double?
-    /// The last level and cap written elsewhere, which is where corebrightnessd wants the backlight.
-    private var foreign: (level: Double, cap: Double, at: UInt64)?
-    /// Called once the level has reached its goal, for `ease(to:)`.
-    private var arrived: (() -> Void)?
-    private var easing: (token: UUID, continuation: CheckedContinuation<Void, Never>)?
-    private var reportedAt: UInt64 = 0
-    private var overwriteReportedAt: UInt64 = 0
+    /// When the last step was taken; how far the next one goes depends on the time since.
+    private var steppedAt = 0.0
+    /// Following: the cap that macOS's ramps run under, whether someone is at the Mac, and since when neither that nor the
+    /// level has changed.
+    private var ceiling = 0.0
+    private var userIsHere = false
+    private var quietSince = 0.0
+    /// The last cap written elsewhere, which is what corebrightnessd wants it to be.
+    private var foreignCap: Double?
+    /// The last level written elsewhere while holding, and when.
+    private var foreignLevel: (nits: Double, at: Double)?
+    /// Waiting for the level to reach its goal, until the deadline.
+    private var easing: (continuation: CheckedContinuation<Void, Never>, deadline: Double)?
+    private var reported = 0.0
+    private var reportedAt = 0.0
+    private var overwriteReportedAt = 0.0
     private var interference: Interference?
-    /// A burst of writes elsewhere ends once none has come for this long.
-    private static let interferenceGap: UInt64 = 1_000_000_000
     /// Until then, the backlight is read every `closeCheck` instead of waiting for the framebuffer's messages.
-    private var closeWatchUntil: UInt64 = 0
-    private var closeWatching = false
+    private var closeWatchUntil = 0.0
     /// When the backlight was last seen as ours, while watching closely: a write elsewhere found now showed since then.
-    private var lastSeenOurs: UInt64 = 0
-    /// Between two reads while watching closely. A read takes about 10 µs, a write about 280.
-    private static let closeCheck: useconds_t = 100
+    private var lastSeenOurs = 0.0
 
     init(
-        framebuffer: BuiltInFramebuffer,
+        backlight: any Backlight,
+        userIdle: @escaping @Sendable () -> TimeInterval = { BacklightDriver.userIdleSeconds },
         onLevel: @escaping @MainActor @Sendable (Double) -> Void,
         onEvent: @escaping @MainActor @Sendable (Event) -> Void
     ) {
-        self.framebuffer = framebuffer
+        self.backlight = backlight
+        self.userIdle = userIdle
         self.onLevel = onLevel
         self.onEvent = onEvent
     }
 
     /// Seconds since the last keyboard, pointer or trackpad input.
     static var userIdleSeconds: TimeInterval {
-        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
+        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
     }
-
-    private static let anyInput = CGEventType(rawValue: ~0)!
 
     /// Takes the backlight where it is now and holds it there, before anything else can write it; returns the level
     /// held. Nil when the display is off: there's nothing to hold, and the backlight isn't taken.
     func holdCurrent() -> Double? {
         queue.sync {
-            guard let level = framebuffer.nits(BuiltInFramebuffer.levelKey), level >= 0.5 else { return nil }
+            guard let level = backlight.nits(.level), level >= 0.5 else { return nil }
             current = level
             goal = level
-            dimmedTo = nil
             // Only what corebrightnessd writes from now on says where it wants the backlight.
-            foreign = nil
+            foreignCap = nil
+            foreignLevel = nil
             state = .holding
-            framebuffer.raiseOuterCaps(to: BuiltInDisplay.maxBoostNits)
-            framebuffer.drive(nits: level)
-            listen()
+            retake()
+            if observer == nil { observer = backlight.observe(on: queue) { [weak self] in self?.check() } }
             schedule()
             return level
         }
     }
 
-    /// Watches the backlight closely for `seconds`: while boost starts, turning the system's auto-brightness off and
-    /// switching the preset make corebrightnessd write the backlight about a hundred times a second, and the
-    /// framebuffer's messages about it can come many milliseconds late. Read every 0.1 ms instead, a write elsewhere is undone before its paired cap or level write
-    /// lands, so it doesn't show, or shows for a fraction of a millisecond. It costs a fifth of a core while it lasts.
+    /// Watches the backlight closely for the next `seconds`, or stops doing so by then. While boost starts, turning the
+    /// system's auto-brightness off and switching the preset make corebrightnessd write the backlight about a hundred
+    /// times a second, and the framebuffer's messages about it can come many milliseconds late. Read every 0.1 ms
+    /// instead, a write elsewhere is undone before its paired cap or level write lands, so it doesn't show, or shows for a
+    /// fraction of a millisecond. It costs a tenth of a core while it lasts.
     func watchClosely(for seconds: Double) {
         queue.async { [self] in
-            closeWatchUntil = max(closeWatchUntil, DispatchTime.now().uptimeNanoseconds + UInt64(seconds * 1e9))
-            watchCloselyNow()
+            closeWatchUntil = Self.now + seconds
+            lastSeenOurs = Self.now
+            schedule()
         }
     }
 
     func steer(to nits: Double, pace: Pace) {
-        queue.async { [self] in
-            goal = nits
-            self.pace = pace
-            schedule()
-        }
+        queue.async { [self] in move(to: nits, pace) }
     }
 
     /// Fades to `nits` with the hand-over pace; returns once it's there, or after a second and a half at most.
     func ease(to nits: Double) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
-                guard state == .holding, current != nits else {
-                    continuation.resume()
-                    return
-                }
-                goal = nits
-                pace = .handOver
-                // Whichever comes first, arriving or the time limit, resumes; both run on the queue.
-                let token = UUID()
-                easing = (token, continuation)
-                arrived = { [self] in finishEasing(token) }
-                queue.asyncAfter(deadline: .now() + 1.5) { [self] in finishEasing(token) }
-                schedule()
+                easing?.continuation.resume()
+                easing = (continuation, Self.now + 1.5)
+                move(to: nits, .handOver)
+                finishEasingIfDue()
             }
         }
-    }
-
-    /// Only called on the queue.
-    private func finishEasing(_ token: UUID) {
-        guard let easing, easing.token == token else { return }
-        self.easing = nil
-        arrived = nil
-        easing.continuation.resume()
     }
 
     /// Lets go of the backlight, leaving the level as it is: macOS has been made to want this level already, so there's
     /// nothing left to hold. Puts back the cap macOS last wrote (ours would clamp its next ramps), or `fallbackCap`.
-    /// Returns the level macOS last wrote, if it wrote one.
-    @discardableResult
-    func release(fallbackCap: Double) async -> Double? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Double?, Never>) in
+    func release(fallbackCap: Double) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
-                let written = foreign
                 if state != .stopped {
-                    framebuffer.setNits(BuiltInFramebuffer.backlightCapKey, max(written?.cap ?? fallbackCap, current))
+                    backlight.setNits(.cap, max(foreignCap ?? fallbackCap, current))
+                    closeInterference()
+                    state = .stopped
                 }
-                finish()
-                continuation.resume(returning: written?.level)
+                finishEasingIfDue()
+                timer?.cancel()
+                timer = nil
+                timerInterval = 0
+                observer = nil
+                continuation.resume()
             }
         }
     }
 
-    /// One step from `nits` toward `goal`: `nits × (goal / nits)^fraction`, the same as easing log(nits) linearly,
-    /// in one pow. The last 0.2% is invisible; it arrives instead of creeping.
-    static func step(from nits: Double, toward goal: Double, fraction: Double) -> Double {
-        let next = nits * pow(goal / nits, fraction)
+    /// Where the level is after easing from `nits` toward `goal` for `seconds`: the distance left shrinks by
+    /// e^(−seconds ⁄ pace) on a log scale. The last 0.2% is invisible; it arrives instead of creeping.
+    static func step(from nits: Double, toward goal: Double, after seconds: Double, pace: Pace) -> Double {
+        let next = goal * pow(nits / goal, exp(-seconds / pace.rawValue))
         return abs(next - goal) < max(0.2, goal * 0.002) ? goal : next
     }
 
     // MARK: - On the queue
 
-    /// Reads the backlight every 0.1 ms until `closeWatchUntil`, from a thread of its own: each read is a moment on the
-    /// queue, which stays free for everything else in between (the timer's easing, the main thread's calls).
-    private func watchCloselyNow() {
-        guard !closeWatching, state != .stopped else { return }
-        closeWatching = true
-        lastSeenOurs = DispatchTime.now().uptimeNanoseconds
-        let thread = Thread { [self] in
-            while queue.sync(execute: { () -> Bool in
-                guard state != .stopped, DispatchTime.now().uptimeNanoseconds < closeWatchUntil else {
-                    closeWatching = false
-                    return false
-                }
-                check()
-                return true
-            }) {
-                usleep(Self.closeCheck)
-            }
-        }
-        thread.name = "EasyDisplay.backlight.watch"
-        thread.qualityOfService = .userInteractive
-        thread.start()
+    /// Seconds of uptime.
+    private static var now: Double { Double(DispatchTime.now().uptimeNanoseconds) * 1e-9 }
+
+    private func move(to nits: Double, _ pace: Pace) {
+        // Setting off from a standstill, the first step is one frame's.
+        if current == goal { steppedAt = Self.now }
+        goal = nits
+        self.pace = pace
+        schedule()
     }
 
-    /// Where the level is going: the goal, never above the system's dimming.
-    private var target: Double {
-        min(goal, dimmedTo ?? .infinity)
+    private func tick() {
+        check()
+        if let last = interference?.last, Self.now - last > Self.interferenceGap { closeInterference() }
+        if state == .holding, current != goal { step() }
+        finishEasingIfDue()
+        schedule()
+    }
+
+    private func step() {
+        let now = Self.now
+        // Watching closely, ticks come far more often than frames.
+        guard now - steppedAt > Self.frame / 2 else { return }
+        let next = Self.step(from: current, toward: goal, after: now - steppedAt, pace: pace)
+        guard next == goal || abs(next / current - 1) >= Self.smallestStep else { return }
+        current = next
+        steppedAt = now
+        backlight.drive(next)
+        if next == goal || now - reportedAt >= Self.reportInterval { report() }
+    }
+
+    private func finishEasingIfDue() {
+        guard let easing, state != .holding || current == goal || Self.now >= easing.deadline else { return }
+        self.easing = nil
+        easing.continuation.resume()
     }
 
     /// Reads the backlight; anything written elsewhere is written back, and the system's own changes followed.
     private func check() {
-        guard state != .stopped, let level = framebuffer.nits(BuiltInFramebuffer.levelKey) else { return }
+        guard state != .stopped, let level = backlight.nits(.level) else { return }
         // Off is the system's call; EasyDisplay's own lowest is 2 nits.
         if level < 0.5 {
-            if state != .off {
-                closeInterference()
-                state = .off
-                dimmedTo = nil
-                send(.off)
-            }
+            guard state != .off else { return }
+            closeInterference()
+            state = .off
+            send(.off)
             return
         }
         if state == .off {
@@ -289,47 +266,77 @@ final class BacklightDriver: @unchecked Sendable {
             retake()
             report()
             send(.on)
+            closeWatchUntil = max(closeWatchUntil, Self.now + 2)
+            lastSeenOurs = Self.now
             schedule()
-            closeWatchUntil = max(closeWatchUntil, DispatchTime.now().uptimeNanoseconds + 2_000_000_000)
-            watchCloselyNow()
             return
         }
-        let cap = framebuffer.nits(BuiltInFramebuffer.backlightCapKey) ?? level
+        let cap = backlight.nits(.cap) ?? level
+        let shown = min(level, cap)
+        if state == .following { return follow(shown) }
+
+        let now = Self.now
         guard abs(level - current) > 0.5 || abs(cap - current) > 0.5 else {
-            lastSeenOurs = DispatchTime.now().uptimeNanoseconds
+            lastSeenOurs = now
             return
         }
-        // The message arrives after the write; the cap read with the level says whether it showed.
-        let now = DispatchTime.now().uptimeNanoseconds
-        let previous = foreign
-        foreign = (level, cap, now)
-        followDimming(level, previous: previous, now: now)
-        let held = current
+        foreignCap = cap
+        let previous = foreignLevel
+        foreignLevel = (level, now)
+        // A ramp down, not a stray write: below the write before it, which was just now, and with nobody at the Mac.
+        if shown < current - 0.5, let previous, now - previous.at < Self.rampGap, level < previous.nits * 0.99,
+           userIdle() >= Self.idleBeforeDimming {
+            state = .following
+            foreignLevel = nil
+            ceiling = current
+            userIsHere = false
+            send(.dimming)
+            return follow(shown)
+        }
         retake()
         // Watching closely, it showed at most since the last read that found it ours; otherwise, from when it was seen.
-        record(level: level, cap: cap, held: held, landed: closeWatching ? lastSeenOurs : now)
-        lastSeenOurs = DispatchTime.now().uptimeNanoseconds
-        if dimmedTo == nil, now - overwriteReportedAt >= Self.overwriteReportInterval {
+        record(shown, since: timerInterval == Self.closeCheck ? lastSeenOurs : now)
+        lastSeenOurs = Self.now
+        if now - overwriteReportedAt >= Self.overwriteReportInterval {
             overwriteReportedAt = now
-            send(.overwritten(level))
+            send(.overwritten)
+        }
+    }
+
+    /// macOS is dimming the display or bringing it back, and `shown` is what its ramp has got to. Its writes are left
+    /// alone until the ramp is over and either someone is back or macOS has brought it all the way back by itself (a film
+    /// started playing). macOS goes no higher than 600 nits; anything above that is eased to from there.
+    private func follow(_ shown: Double) {
+        let now = Self.now, here = userIdle() < Self.idleBeforeDimming
+        if shown != current || here != userIsHere { quietSince = now }
+        current = shown
+        userIsHere = here
+        if shown != reported, now - reportedAt >= Self.reportInterval { report() }
+        let isBack = shown >= min(ceiling, BuiltInDisplay.macOSMaxNits) - 0.5
+        if here || isBack, now - quietSince > Self.rampGap {
+            state = .holding
+            pace = .quick
+            steppedAt = now
+            retake()
+            report()
+            send(.undimmed)
         }
         schedule()
     }
 
-    /// Adds a write from elsewhere to the current burst. `landed` is when the write was seen; the time until ours was
-    /// back is how long it could have shown.
-    private func record(level: Double, cap: Double, held: Double, landed: UInt64) {
-        let now = DispatchTime.now().uptimeNanoseconds
-        if let burst = interference, now - burst.last > Self.interferenceGap { closeInterference() }
-        var burst = interference ?? Interference(first: now, during: activity)
+    /// Adds a write from elsewhere, just written back, to the current burst. `landed` is when it was seen; the time until
+    /// ours was back is how long it could have shown.
+    private func record(_ shown: Double, since landed: Double) {
+        let now = Self.now
+        if let last = interference?.last, now - last > Self.interferenceGap { closeInterference() }
+        var burst = interference ?? Interference(first: now, last: now, moving: current != goal)
         burst.writes += 1
         burst.last = now
-        // What the panel showed: the lower of level and cap.
-        let shown = min(level, cap)
-        if dimmedTo == nil, abs(shown - held) > max(1, held * 0.02) {
+        let difference = abs(shown - current)
+        if difference > max(1, current * 0.02) {
             burst.visible += 1
-            if abs(shown - held) > abs((burst.worst?.level ?? held) - (burst.worst?.held ?? held)) { burst.worst = (shown, held) }
-            burst.longestMilliseconds = max(burst.longestMilliseconds, Double(now - landed) / 1e6)
+            burst.longest = max(burst.longest, now - landed)
+            if difference > burst.worst.map({ abs($0.shown - $0.held) }) ?? 0 { burst.worst = (shown, current) }
         }
         interference = burst
     }
@@ -341,123 +348,37 @@ final class BacklightDriver: @unchecked Sendable {
         send(.interference(burst))
     }
 
-    private var activity: String {
-        if dimmedTo != nil { return "跟著系統調暗" }
-        if current != goal { return "漸變中" }
-        return "維持亮度"
-    }
-
-    /// The dimming before display sleep is corebrightnessd ramping the level down, many steps a second, with nobody at
-    /// the Mac. Followed, it dims as macOS would; the user coming back undims it.
-    private func followDimming(_ level: Double, previous: (level: Double, cap: Double, at: UInt64)?, now: UInt64) {
-        let idle = Self.userIdleSeconds >= Self.idleBeforeDimming
-        if let dimmed = dimmedTo {
-            if idle, level <= dimmed + 0.5 {
-                dimmedTo = level
-            } else {
-                undim()
-            }
-            return
-        }
-        guard idle, let previous, now - previous.at < 250_000_000, level < previous.level * 0.99, level < current else { return }
-        dimmedTo = level
-        send(.dimming)
-    }
-
-    private func undim() {
-        dimmedTo = nil
-        pace = .quick
-        send(.undimmed)
-    }
-
-    private func tick() {
-        check()
-        if let burst = interference, DispatchTime.now().uptimeNanoseconds - burst.last > Self.interferenceGap { closeInterference() }
-        guard state == .holding else {
-            schedule()
-            return
-        }
-        if dimmedTo != nil, Self.userIdleSeconds < Self.idleBeforeDimming { undim() }
-        let target = target
-        if current != target {
-            let fraction = dimmedTo != nil ? Pace.quick.fraction : pace.fraction
-            current = Self.step(from: current, toward: target, fraction: fraction)
-            framebuffer.drive(nits: current)
-            if current == target || DispatchTime.now().uptimeNanoseconds - reportedAt >= Self.reportInterval { report() }
-        }
-        if current == goal, let arrived {
-            self.arrived = nil
-            arrived()
-        }
-        schedule()
-    }
-
     /// Tells the main thread the level now.
     private func report() {
-        reportedAt = DispatchTime.now().uptimeNanoseconds
+        reportedAt = Self.now
+        reported = current
         let level = current
         DispatchQueue.main.async { [onLevel] in MainActor.assumeIsolated { onLevel(level) } }
     }
 
-    /// Writes the level back, the backlight cap first: with our cap back, a higher level written elsewhere no longer
-    /// shows. Then the outer caps, which a preset switch or wake may have lowered.
+    /// Writes the level back, then the outer caps, which a preset switch or wake may have lowered.
     private func retake() {
-        framebuffer.drive(nits: current)
-        framebuffer.raiseOuterCaps(to: BuiltInDisplay.maxBoostNits)
+        backlight.drive(current)
+        backlight.raiseOuterCaps(to: BuiltInDisplay.maxBoostNits)
     }
 
-    /// 30 times a second while moving or handing over, or without the framebuffer's messages; otherwise twice a
-    /// second.
+    /// One timer does it all; how often depends on what there is to do.
     private func schedule() {
         guard state != .stopped else { return }
-        let moving = notificationPort == nil || state == .holding && current != target
-        if timer != nil, moving == timerIsFast { return }
-        timerIsFast = moving
-        if timer == nil {
-            let timer = DispatchSource.makeTimerSource(queue: queue)
+        let interval = state != .off && Self.now < closeWatchUntil ? Self.closeCheck
+            : state == .holding && current != goal || state == .following && userIsHere ? Self.frame
+            : observer == nil ? Self.polling
+            : Self.idleCheck
+        guard interval != timerInterval else { return }
+        timerInterval = interval
+        let timer = self.timer ?? {
+            let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
             timer.setEventHandler { [weak self] in self?.tick() }
-            timer.resume()
-            self.timer = timer
-        }
-        let interval = moving ? 1 / Self.ticksPerSecond : Self.idleCheck
-        timer?.schedule(deadline: .now() + interval, repeating: interval, leeway: moving ? .milliseconds(4) : .milliseconds(100))
-    }
-
-    /// Hears the framebuffer's messages, one for each change to its brightness properties.
-    private func listen() {
-        guard notificationPort == nil, let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
-        IONotificationPortSetDispatchQueue(port, queue)
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        let result = IOServiceAddInterestNotification(port, framebuffer.service, kIOGeneralInterest, { context, _, _, _ in
-            guard let context else { return }
-            Unmanaged<BacklightDriver>.fromOpaque(context).takeUnretainedValue().check()
-        }, context, &notification)
-        if result == KERN_SUCCESS {
-            notificationPort = port
-        } else {
-            IONotificationPortDestroy(port)
-            Log.warn("backlight", "收不到 framebuffer 的亮度通知（\(result)），改成每秒檢查 30 次")
-        }
-    }
-
-    private func finish() {
-        closeInterference()
-        state = .stopped
-        if let easing { finishEasing(easing.token) }
-        arrived = nil
-        dimmedTo = nil
-        foreign = nil
-        timer?.cancel()
-        timer = nil
-        timerIsFast = false
-        if notification != 0 {
-            IOObjectRelease(notification)
-            notification = 0
-        }
-        if let port = notificationPort {
-            IONotificationPortDestroy(port)
-            notificationPort = nil
-        }
+            timer.activate()
+            return timer
+        }()
+        self.timer = timer
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: interval == Self.idleCheck ? .milliseconds(100) : .nanoseconds(0))
     }
 
     private func send(_ event: Event) {

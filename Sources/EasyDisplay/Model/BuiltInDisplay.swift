@@ -45,13 +45,15 @@ final class BuiltInDisplay: Identifiable {
         case off, enabling, on, disabling
     }
 
+    /// The most macOS drives the backlight to for SDR, and what its linear brightness is a fraction of.
+    nonisolated static let macOSMaxNits = 600.0
     /// Ceiling for boosted SDR white. Full-screen white on this panel is power-limited at about
     /// 1100 nits, so staying at 1000 keeps brightness independent of what is on screen.
     nonisolated static let maxBoostNits = 1000.0
     nonisolated static let minBoostNits = 2.0
     /// Direct backlight writes bypass corebrightnessd's thermal management, so EasyDisplay applies its own, well
-    /// before the panel gets hot: the boost ceiling falls linearly between these points of the hottest display sensor
-    /// (smoothed), from the full 1000 nits to 600, and stays there.
+    /// before the panel gets hot: over this range of the hottest display sensor (smoothed), the boost ceiling falls
+    /// evenly from the full 1000 nits to macOS's own 600, and stays there.
     ///
     /// The temperature is the panel's own, away from the hinge (see `SMCSensors`): the sensors there read 46 to 51 °C
     /// under heavy processor load at any brightness, from the exhaust, and held boost back for no reason of its own.
@@ -61,7 +63,7 @@ final class BuiltInDisplay: Identifiable {
     ///
     /// 600 nits is the panel's own SDR maximum, which macOS shows under any load: a limit below it would only dim the
     /// display further than macOS itself does.
-    static let thermalCurve: [(celsius: Double, nits: Double)] = [(45, maxBoostNits), (50, 600)]
+    static let thermalRange = 45.0...50.0
     /// Where the system slider stays while boosted.
     nonisolated static let pinnedSlider = 1.0
     /// One press of a brightness key, as macOS steps its own slider.
@@ -105,7 +107,7 @@ final class BuiltInDisplay: Identifiable {
 
     @ObservationIgnored private let framebuffer: BuiltInFramebuffer
     @ObservationIgnored private let sliderWriter: LatestValueWriter<Double>
-    @ObservationIgnored private lazy var driver = BacklightDriver(framebuffer: framebuffer) { [weak self] level in
+    @ObservationIgnored private lazy var driver = BacklightDriver(backlight: framebuffer) { [weak self] level in
         self?.drivenNits = level
     } onEvent: { [weak self] event in
         self?.driverReported(event)
@@ -156,12 +158,8 @@ final class BuiltInDisplay: Identifiable {
     }
 
     static func thermalCeiling(forCelsius celsius: Double) -> Double {
-        guard let first = thermalCurve.first, let last = thermalCurve.last else { return maxBoostNits }
-        if celsius <= first.celsius { return first.nits }
-        if celsius >= last.celsius { return last.nits }
-        let upper = thermalCurve.firstIndex { $0.celsius >= celsius } ?? thermalCurve.count - 1
-        let a = thermalCurve[upper - 1], b = thermalCurve[upper]
-        return a.nits + (b.nits - a.nits) * (celsius - a.celsius) / (b.celsius - a.celsius)
+        let low = thermalRange.lowerBound, high = thermalRange.upperBound
+        return maxBoostNits + (macOSMaxNits - maxBoostNits) * (min(max(celsius, low), high) - low) / (high - low)
     }
 
     // MARK: - State
@@ -237,8 +235,16 @@ final class BuiltInDisplay: Identifiable {
         await withTimeout { [id] in DisplayServices.autoBrightness(id) } ?? nil
     }
 
+    private func setSystemSlider(_ value: Double) async {
+        _ = await withTimeout { [id] in DisplayServices.setBrightness(id, value) }
+    }
+
+    private func setSystemAutoBrightness(_ on: Bool) async {
+        _ = await withTimeout { [id] in DisplayServices.setAutoBrightness(id, on) }
+    }
+
     private func updateMeasuredNits() {
-        let level = framebuffer.nits(BuiltInFramebuffer.levelKey) ?? 0
+        let level = framebuffer.nits(.level) ?? 0
         let nits = level / max(headroom, 1)
         if nits != measuredNits { measuredNits = nits }
         // The same threshold as the driver's: EasyDisplay's own lowest is 2 nits.
@@ -302,16 +308,16 @@ final class BuiltInDisplay: Identifiable {
         }
         if thermalLimited != wasLimited {
             wasLimited = thermalLimited
-            let shown = String(format: "%.1f", celsius ?? 0)
+            let shown = decimals(celsius ?? 0)
             Log.info("thermal", thermalLimited
-                ? "螢幕 \(shown) °C，增亮上限降到 \(Int(thermalCeiling)) nit"
-                : "螢幕 \(shown) °C，上限 \(Int(thermalCeiling)) nit，不再限制亮度")
+                ? "螢幕 \(shown) °C，增亮上限降到 \(thermalCeiling.whole) nit"
+                : "螢幕 \(shown) °C，上限 \(thermalCeiling.whole) nit，不再限制亮度")
         }
         guard boost == .on, let reading = sample.lux else { return }
         let first = lux == nil
         if ambient.add(reading, at: sample.time), let followed = ambient.ambient {
             lux = followed
-            Log.info("auto", "環境光改為 \(String(format: "%.1f", followed)) lux")
+            Log.info("auto", "環境光改為 \(decimals(followed)) lux")
         }
         // Nothing learned yet: the brightness on screen when boost started is the first choice, so turning boost on
         // never dims the display towards a default the user never picked. Once the user has chosen anywhere, the curve
@@ -320,7 +326,7 @@ final class BuiltInDisplay: Identifiable {
         if first, let lux, settings.boostAutoBrightness, settings.autoCurve.points.isEmpty {
             let nits = max(drivenNits, Self.minBoostNits)
             settings.autoCurve.learn(lux: lux, nits: nits)
-            Log.info("auto", "還沒有學過亮度，把開啟增亮時的 \(Int(nits.rounded())) nit 當成 \(String(format: "%.1f", lux)) lux 的起點")
+            Log.info("auto", "還沒有學過亮度，把開啟增亮時的 \(nits.whole) nit 當成 \(decimals(lux)) lux 的起點")
         }
     }
 
@@ -367,7 +373,7 @@ final class BuiltInDisplay: Identifiable {
         guard let manual = manualNits, Date.now.timeIntervalSince(lastManualChange) >= Self.learnAfter else { return }
         if followsAmbient, let lux {
             settings.autoCurve.learn(lux: lux, nits: manual)
-            Log.info("auto", "記住 \(String(format: "%.1f", lux)) lux 時選的亮度 \(Int(manual.rounded())) nit")
+            Log.info("auto", "記住 \(decimals(lux)) lux 時選的亮度 \(manual.whole) nit")
         }
         manualNits = nil
     }
@@ -396,13 +402,13 @@ final class BuiltInDisplay: Identifiable {
     private func logTarget(_ target: Double, manual: Bool) {
         let reason = thermalLimited ? "溫度限制"
             : manual ? (followsAmbient ? "手動調整（會學習）" : "手動調整")
-            : "自動亮度（\(String(format: "%.1f", lux ?? 0)) lux）"
+            : "自動亮度（\(decimals(lux ?? 0)) lux）"
         targetLog?.cancel()
         targetLog = Task { [drivenNits] in
             try? await Task.sleep(for: .milliseconds(manual ? 600 : 0))
-            guard !Task.isCancelled, Int(target.rounded()) != loggedTarget else { return }
-            loggedTarget = Int(target.rounded())
-            Log.info("brightness", "目標亮度 \(Int(drivenNits.rounded())) → \(Int(target.rounded())) nit：\(reason)")
+            guard !Task.isCancelled, target.whole != loggedTarget else { return }
+            loggedTarget = target.whole
+            Log.info("brightness", "目標亮度 \(drivenNits.whole) → \(target.whole) nit：\(reason)")
         }
     }
 
@@ -433,14 +439,15 @@ final class BuiltInDisplay: Identifiable {
 
     /// One line per burst of writes elsewhere: a warning when any of it could be seen, which is what a flicker is.
     private func logInterference(_ burst: BacklightDriver.Interference) {
-        let seconds = String(format: "%.1f", Double(burst.last - burst.first) / 1e9)
+        let seconds = decimals(burst.last - burst.first)
+        let during = burst.moving ? "漸變中" : "維持亮度"
         guard let worst = burst.worst, burst.visible > 0 else {
-            Log.info("backlight", "其他程式在 \(seconds) 秒內改寫背光 \(burst.writes) 次（\(burst.during)），都在畫面顯示前寫回")
+            Log.info("backlight", "其他程式在 \(seconds) 秒內改寫背光 \(burst.writes) 次（\(during)），都在畫面顯示前寫回")
             return
         }
-        Log.warn("backlight", "可能閃爍：其他程式在 \(seconds) 秒內改寫背光 \(burst.writes) 次（\(burst.during)），"
-            + "其中 \(burst.visible) 次會顯示；最大 \(Int(worst.level.rounded())) nit（當時維持 \(Int(worst.held.rounded())) nit），"
-            + "最長顯示 \(String(format: "%.1f", burst.longestMilliseconds)) ms")
+        Log.warn("backlight", "可能閃爍：其他程式在 \(seconds) 秒內改寫背光 \(burst.writes) 次（\(during)），"
+            + "其中 \(burst.visible) 次會顯示；最大 \(worst.shown.whole) nit（當時維持 \(worst.held.whole) nit），"
+            + "最長顯示 \(decimals(burst.longest * 1000)) ms")
     }
 
     /// Something else wrote the backlight (the driver has written it back, and logs it): wake, a preset change, a True
@@ -460,12 +467,12 @@ final class BuiltInDisplay: Identifiable {
             // is how one key press once ran the brightness down to the minimum.
             if let pinned = pinPending, Date.now.timeIntervalSince(pinned) < 2 { return }
             if Date.now.timeIntervalSince(wokeAt) < Self.wakeSettling {
-                Log.info("wake", "喚醒後 macOS 把亮度滑桿重設為 \(String(format: "%.3f", value))，固定回最大，亮度不變")
+                Log.info("wake", "喚醒後 macOS 把亮度滑桿重設為 \(decimals(value, 3))，固定回最大，亮度不變")
                 pin()
                 return
             }
             let step = value < Self.pinnedSlider ? -Self.keyStep : Self.keyStep
-            Log.info("keys", "macOS 的亮度滑桿被移到 \(String(format: "%.3f", value))（控制中心，或沒接手到的亮度鍵），當成\(step < 0 ? "調暗" : "調亮")一格後固定回最大")
+            Log.info("keys", "macOS 的亮度滑桿被移到 \(decimals(value, 3))（控制中心，或沒接手到的亮度鍵），當成\(step < 0 ? "調暗" : "調亮")一格後固定回最大")
             lastManualChange = .now
             adjust(toPosition: Self.slider(forBoostNits: desiredNits) + step)
             pin()
@@ -491,6 +498,8 @@ final class BuiltInDisplay: Identifiable {
             let holding = holdWhite(white)
             defer {
                 holding.cancel()
+                // Settled, usually within a tenth of a second: only macOS's ramp to the pinned slider is left to undo.
+                if !Task.isCancelled { driver.watchClosely(for: 2) }
                 // Back to wherever boost is headed now, from the level the white was held at.
                 steered = nil
                 steer()
@@ -500,20 +509,20 @@ final class BuiltInDisplay: Identifiable {
             while !Task.isCancelled, boost == .on, Date.now.timeIntervalSince(start) < Self.wakeSettling {
                 if let value = await readSlider() {
                     if value < Self.pinnedSlider - 0.001 {
-                        if !reset { Log.info("wake", "喚醒後 macOS 把亮度滑桿重設為 \(String(format: "%.3f", value))，固定回最大，亮度不變") }
+                        if !reset { Log.info("wake", "喚醒後 macOS 把亮度滑桿重設為 \(decimals(value, 3))，固定回最大，亮度不變") }
                         reset = true
                         // Once a second at most: each pin restarts macOS's ramp to it.
                         if pinPending.map({ Date.now.timeIntervalSince($0) >= 1 }) ?? true { pin() }
                     } else if headroom <= 1.005 {
                         if reset {
-                            Log.info("wake", "喚醒後已恢復（\(String(format: "%.1f", Date.now.timeIntervalSince(start))) 秒）：滑桿在最大、EDR headroom 1")
+                            Log.info("wake", "喚醒後已恢復（\(decimals(Date.now.timeIntervalSince(start))) 秒）：滑桿在最大、EDR headroom 1")
                         }
                         return
                     }
                 }
                 if await readAutoBrightness() == true {
                     Log.warn("wake", "喚醒後 macOS 打開了自動亮度，關掉")
-                    _ = await withTimeout { [id] in DisplayServices.setAutoBrightness(id, false) }
+                    await setSystemAutoBrightness(false)
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
@@ -540,10 +549,10 @@ final class BuiltInDisplay: Identifiable {
         // display sleep, the display has nothing to start from: boost would start near the minimum, and learn that as
         // the choice for this light. Restored at launch, that's until the user is back.
         updateMeasuredNits()
-        if !isLit || BacklightDriver.userIdleSeconds >= BacklightDriver.idleBeforeDimming {
-            Log.info("boost", "螢幕沒亮或沒有人在用，等使用者回來再開啟增亮")
-        }
+        var waited = false
         while !isLit || BacklightDriver.userIdleSeconds >= BacklightDriver.idleBeforeDimming {
+            if !waited { Log.info("boost", "螢幕沒亮或沒有人在用，等使用者回來再開啟增亮") }
+            waited = true
             try? await Task.sleep(for: .seconds(1))
             updateMeasuredNits()
         }
@@ -555,8 +564,7 @@ final class BuiltInDisplay: Identifiable {
         else {
             return failEnabling(L("boost.error_unresponsive"))
         }
-        var caps: [String: Int] = [:]
-        for key in BuiltInFramebuffer.capKeys { caps[key] = framebuffer.raw(key) }
+        let caps = Dictionary(uniqueKeysWithValues: BacklightProperty.caps.compactMap { cap in framebuffer.raw(cap).map { (cap.rawValue, $0) } })
         // Held where it is from here on. Turning auto-brightness off, switching the preset and pinning the slider each
         // make corebrightnessd rewrite the backlight (pinned, towards 600 nits); every rewrite is put back before it
         // shows. The white on screen stays as it is while the preset changes the headroom.
@@ -570,15 +578,15 @@ final class BuiltInDisplay: Identifiable {
         BoostRestoreState(presetIndex: current.index, slider: startSlider, autoBrightness: startAuto, caps: caps).save()
         drivenNits = level
         let holding = holdWhite(startNits)
-        _ = await withTimeout { [id] in DisplayServices.setAutoBrightness(id, false) }
+        await setSystemAutoBrightness(false)
         if current.index != sdr600.index {
             DisplayPresets.activate(index: sdr600.index, on: id)
             // Pinned at once, so the preset's own slider shows as briefly as it can, and again once the switch, which
             // resets the slider, is over.
-            _ = await withTimeout { [id] in DisplayServices.setBrightness(id, Self.pinnedSlider) }
+            await setSystemSlider(Self.pinnedSlider)
             try? await Task.sleep(for: .seconds(2))
         }
-        _ = await withTimeout { [id] in DisplayServices.setBrightness(id, Self.pinnedSlider) }
+        await setSystemSlider(Self.pinnedSlider)
         try? await Task.sleep(for: .milliseconds(800))
         holding.cancel()
         slider = Self.slider(forBoostNits: startNits)
@@ -593,7 +601,7 @@ final class BuiltInDisplay: Identifiable {
         let pace: BacklightDriver.Pace = target > startNits ? .brighten : .dim
         steered = (target, pace)
         driver.steer(to: target, pace: pace)
-        Log.info("boost", "開啟增亮：\(current.name) → \(sdr600.name)，從 \(Int(startNits.rounded())) nit 到 \(Int(target.rounded())) nit")
+        Log.info("boost", "開啟增亮：\(current.name) → \(sdr600.name)，從 \(startNits.whole) nit 到 \(target.whole) nit")
     }
 
     private func failEnabling(_ message: String) {
@@ -648,8 +656,8 @@ final class BuiltInDisplay: Identifiable {
     /// and every change after that (the preset, auto-brightness ramping to its level) is macOS's own, smooth, with
     /// nothing in its way.
     private func restore(_ state: BoostRestoreState) async {
-        Log.info("boost", "還原：預設模式 #\(state.presetIndex)、亮度滑桿 \(String(format: "%.3f", state.slider))、自動亮度\(state.autoBrightness ? "開" : "關")")
-        let savedCap = state.caps[BuiltInFramebuffer.backlightCapKey].map { Double($0) / 65536 } ?? Self.macOSMaxNits
+        Log.info("boost", "還原：預設模式 #\(state.presetIndex)、亮度滑桿 \(decimals(state.slider, 3))、自動亮度\(state.autoBrightness ? "開" : "關")")
+        let savedCap = state.caps[BacklightProperty.cap.rawValue].map { Double($0) / 65536 } ?? Self.macOSMaxNits
         // A boost left behind by a crash is taken from where it is.
         if let held = driver.holdCurrent() {
             driver.watchClosely(for: 3)
@@ -659,30 +667,27 @@ final class BuiltInDisplay: Identifiable {
             _ = await withTimeout { [id] in DisplayServices.setLinearBrightness(id, level / Self.macOSMaxNits) }
             try? await Task.sleep(for: .milliseconds(150))
             await driver.release(fallbackCap: savedCap)
-            Log.info("boost", "背光在 \(String(format: "%.1f", level)) nit 交給 macOS")
+            Log.info("boost", "背光在 \(decimals(level)) nit 交給 macOS")
         } else {
             // Off: nothing to see. Its old cap back, or it would hold macOS's backlight down once the display wakes.
             await driver.release(fallbackCap: savedCap)
-            if let raw = state.caps[BuiltInFramebuffer.backlightCapKey] { framebuffer.setRaw(BuiltInFramebuffer.backlightCapKey, raw) }
+            if let raw = state.caps[BacklightProperty.cap.rawValue] { framebuffer.setRaw(.cap, raw) }
         }
         DisplayPresets.activate(index: state.presetIndex, on: id)
         try? await Task.sleep(for: .seconds(1))
         if state.autoBrightness {
             // macOS eases from here to its own level for the light, over a few seconds.
-            _ = await withTimeout { [id] in DisplayServices.setAutoBrightness(id, true) }
+            await setSystemAutoBrightness(true)
         } else if let from = await readSlider() {
             await fadeSlider(from: from, to: state.slider)
         } else {
-            _ = await withTimeout { [id] in DisplayServices.setBrightness(id, state.slider) }
+            await setSystemSlider(state.slider)
         }
-        for key in [BuiltInFramebuffer.physicalLimitKey, BuiltInFramebuffer.indicatorCapKey] {
-            if let raw = state.caps[key], raw != framebuffer.raw(key) { framebuffer.setRaw(key, raw) }
+        for cap in [BacklightProperty.physicalLimit, .indicatorCap] {
+            if let raw = state.caps[cap.rawValue], raw != framebuffer.raw(cap) { framebuffer.setRaw(cap, raw) }
         }
         BoostRestoreState.clear()
     }
-
-    /// The most macOS drives the backlight to for SDR, and what its linear brightness is a fraction of.
-    nonisolated private static let macOSMaxNits = 600.0
 
     /// Moves macOS's slider to `to` in 0.75 s, in 45 small steps, each one a single write by macOS. At once, the
     /// slider would jump the brightness in one go.
@@ -690,8 +695,7 @@ final class BuiltInDisplay: Identifiable {
         guard abs(to - from) > 0.001 else { return }
         let steps = 45
         for step in 1...steps {
-            let value = from + (to - from) * Double(step) / Double(steps)
-            _ = await withTimeout { [id] in DisplayServices.setBrightness(id, value) }
+            await setSystemSlider(from + (to - from) * Double(step) / Double(steps))
             try? await Task.sleep(for: .milliseconds(16))
         }
     }

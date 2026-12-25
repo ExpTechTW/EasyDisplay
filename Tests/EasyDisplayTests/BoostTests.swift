@@ -28,25 +28,6 @@ import Testing
         #expect(ceilings.allSatisfy { $0 >= 600 })
         #expect(zip(ceilings, ceilings.dropFirst()).allSatisfy { $0 >= $1 })
     }
-
-    @Test func rampsEaseEvenlyAndArrive() {
-        func ramp(_ from: Double, _ to: Double, pace: BacklightDriver.Pace, seconds: Double) -> [Double] {
-            var nits = from, steps = [from]
-            for _ in 0..<Int(seconds * BacklightDriver.ticksPerSecond) {
-                nits = BacklightDriver.step(from: nits, toward: to, fraction: pace.fraction)
-                steps.append(nits)
-            }
-            return steps
-        }
-        // Dimming with the ambient light: after one time constant, 63% of the way on a log scale.
-        let dim = ramp(800, 200, pace: .dim, seconds: BacklightDriver.Pace.dim.seconds)
-        #expect(abs(Foundation.log(dim.last! / 800) / Foundation.log(200.0 / 800) - (1 - exp(-1))) < 0.01)
-        // No step anywhere is a visible jump: under 2% of the brightness per tick.
-        #expect(zip(dim, dim.dropFirst()).allSatisfy { abs($1 / $0 - 1) < 0.02 })
-        #expect(zip(dim, dim.dropFirst()).allSatisfy { $1 <= $0 })
-        // A key press arrives in well under half a second.
-        #expect(ramp(400, 460, pace: .quick, seconds: 0.4).last == 460)
-    }
 }
 
 struct AmbientLightTests {

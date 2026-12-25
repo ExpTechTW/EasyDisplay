@@ -97,7 +97,7 @@ struct BoostPage: View {
 
     var body: some View {
         @Bindable var settings = settings
-        let curve = BuiltInDisplay.thermalCurve
+        let hot = BuiltInDisplay.thermalRange, reduced = Int(BuiltInDisplay.macOSMaxNits)
         Form {
             PageHeader(page: .boost)
 
@@ -179,10 +179,10 @@ struct BoostPage: View {
 
             Section {
                 LabeledContent {
-                    Text(LF("settings.thermal_value", Int(curve[0].celsius), Int(curve[1].celsius), Int(curve[1].nits)))
+                    Text(LF("settings.thermal_value", Int(hot.lowerBound), Int(hot.upperBound), reduced))
                 } label: {
                     Text(L("settings.thermal"))
-                    Text(LF("settings.thermal_hint", Int(curve[1].nits)))
+                    Text(LF("settings.thermal_hint", reduced))
                 }
             } footer: {
                 Text(L("settings.boost_footer"))
