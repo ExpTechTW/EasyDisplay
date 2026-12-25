@@ -21,7 +21,7 @@ final class DisplayManager {
 
     init(settings: AppSettings, database: MonitorDatabase?) {
         self.settings = settings
-        sensors = SensorMonitor(database: database) { (settings.monitorRetention, settings.monitorRetention) }
+        sensors = SensorMonitor(database: database) { settings.monitorRetention }
         reloadDisplays()
         sensors.reading = { [weak self] in
             guard let self, let display = self.builtIn, self.builtInOnline else { return DisplayReading() }

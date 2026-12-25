@@ -39,13 +39,13 @@ final class SensorMonitor {
     /// Each new sample, once a second: the heartbeat the rest of the app runs on.
     @ObservationIgnored var onSample: @MainActor (SensorSample) -> Void = { _ in }
     /// How long seconds and rollups are kept.
-    @ObservationIgnored private let retention: @MainActor () -> (raw: TimeInterval, rollup: TimeInterval)
+    @ObservationIgnored private let retention: @MainActor () -> TimeInterval
     @ObservationIgnored private var sensors: SMCSensors?
     @ObservationIgnored private var lux: Double?
     @ObservationIgnored private var luxInFlight = false
     @ObservationIgnored private var onBattery = false
 
-    init(database: MonitorDatabase?, retention: @escaping @MainActor () -> (raw: TimeInterval, rollup: TimeInterval)) {
+    init(database: MonitorDatabase?, retention: @escaping @MainActor () -> TimeInterval) {
         self.database = database
         self.retention = retention
     }
@@ -72,10 +72,13 @@ final class SensorMonitor {
             var seconds = 0
             while !Task.isCancelled {
                 if seconds % 10 == 0 { onBattery = Self.isOnBattery() }
-                pollLux()
+                let display = reading()
+                // While these sensors only hold an old reading (the display is off), they aren't read at all.
+                let current = display.sensorsAreCurrent
+                if current { pollLux() } else { lux = nil }
                 // Each SMC read waits about 0.2 ms on the SMC, some 5 ms for all of them: not on the main thread.
-                let readings = await Task.detached(priority: .utility) { [sensors] in sensors?.read() }.value
-                onSample(sample(readings))
+                let readings = await Task.detached(priority: .utility) { [sensors] in sensors?.read(temperature: current) }.value
+                onSample(sample(display, readings))
                 seconds += 1
                 if seconds % 3600 == 0 { await prune() }
                 next += .seconds(1)
@@ -87,9 +90,9 @@ final class SensorMonitor {
     /// Deletes what's older than the retention settings.
     func prune() async {
         guard let database else { return }
-        let now = Date.now, keep = retention()
+        let cut = Date.now.addingTimeInterval(-retention())
         do {
-            let removed = try await database.writer.prune(rawBefore: now.addingTimeInterval(-keep.raw), rollupBefore: now.addingTimeInterval(-keep.rollup))
+            let removed = try await database.writer.prune(rawBefore: cut, rollupBefore: cut)
             if removed > 0 { Log.info("monitor", "刪除 \(removed) 段超過保留期限的監測資料") }
         } catch {
             Log.error("monitor", "刪除舊監測資料失敗：\(error)")
@@ -122,20 +125,21 @@ final class SensorMonitor {
         guard !luxInFlight else { return }
         luxInFlight = true
         Task {
-            lux = await AmbientLight.lux()
+            let reading = await AmbientLight.lux()
+            // The display may have gone off meanwhile.
+            lux = self.reading().sensorsAreCurrent ? reading : nil
             luxInFlight = false
         }
     }
 
-    private func sample(_ readings: SMCSensors.Readings?) -> SensorSample {
-        let display = reading()
+    private func sample(_ display: DisplayReading, _ readings: SMCSensors.Readings?) -> SensorSample {
         let sample = SensorSample(
             time: .now,
             nits: display.nits,
             backlightWatts: readings?.backlightWatts,
             systemWatts: readings?.systemWatts,
-            displayCelsius: display.sensorsAreCurrent ? readings?.displayCelsius : nil,
-            lux: display.sensorsAreCurrent ? lux : nil,
+            displayCelsius: readings?.displayCelsius,
+            lux: lux,
             headroom: display.headroom,
             boosted: display.boosted,
             thermalLimited: display.thermalLimited,
@@ -189,12 +193,11 @@ private struct SMCSensors: Sendable {
         guard backlight != nil || !temperatures.isEmpty else { return nil }
     }
 
-    func read() -> Readings {
-        var readings = Readings(backlightWatts: backlight.flatMap(smc.read), systemWatts: system.flatMap(smc.read))
-        for key in temperatures {
-            guard let celsius = smc.read(key), (1...150).contains(celsius), celsius > readings.displayCelsius ?? 0 else { continue }
-            readings.displayCelsius = celsius
-        }
-        return readings
+    func read(temperature: Bool) -> Readings {
+        Readings(
+            backlightWatts: backlight.flatMap(smc.read),
+            systemWatts: system.flatMap(smc.read),
+            displayCelsius: temperature ? temperatures.compactMap(smc.read).filter((1...150).contains).max() : nil
+        )
     }
 }
