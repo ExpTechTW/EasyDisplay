@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// Looks up a symbol in a system framework. Returns nil when this macOS doesn't export it.
 func systemSymbol<T>(_ path: String, _ name: String, as _: T.Type) -> T? {
@@ -64,30 +65,15 @@ enum DisplayServices {
 
 // MARK: - Timeouts
 
-/// Ensures a continuation is resumed exactly once when two callbacks race.
-private final class ResumeGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var resumed = false
-
-    func claim() -> Bool {
-        lock.withLock {
-            defer { resumed = true }
-            return !resumed
-        }
-    }
-}
-
 /// Runs a blocking call on a background queue and gives up after `seconds`.
 /// The call itself keeps running if it hangs; only the caller stops waiting.
 func withTimeout<T: Sendable>(_ seconds: Double = 2, _ body: @escaping @Sendable () -> T) async -> T? {
     await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
-        let gate = ResumeGate()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let value = body()
-            if gate.claim() { continuation.resume(returning: value) }
-        }
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) {
-            if gate.claim() { continuation.resume(returning: nil) }
-        }
+        // Whichever comes first, the value or the deadline, takes it and resumes.
+        let waiting = OSAllocatedUnfairLock<CheckedContinuation<T?, Never>?>(initialState: continuation)
+        let finish: @Sendable (T?) -> Void = { value in waiting.withLock { $0.take() }?.resume(returning: value) }
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        queue.async { finish(body()) }
+        queue.asyncAfter(deadline: .now() + seconds) { finish(nil) }
     }
 }

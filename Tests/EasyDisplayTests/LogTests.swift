@@ -24,12 +24,11 @@ import Testing
         #expect(Log.path(at: try date(2026, 12, 31, 23), calendar: calendar) == "2026/12/31/23.log")
     }
 
-    @Test func daysCountOnAcrossMonthsAndYears() throws {
-        #expect(Log.day(year: 1970, month: 1, day: 1) == 0)
-        #expect(Log.day(year: 2026, month: 3, day: 1) - Log.day(year: 2026, month: 2, day: 28) == 1)
-        #expect(Log.day(year: 2028, month: 3, day: 1) - Log.day(year: 2028, month: 2, day: 28) == 2)
-        #expect(Log.day(year: 2027, month: 1, day: 1) - Log.day(year: 2026, month: 12, day: 31) == 1)
-        #expect(Log.day(try date(2026, 9, 30, 23, 59), calendar: calendar) == Log.day(year: 2026, month: 9, day: 30))
+    @Test func daysCountBackAcrossMonthsAndYears() throws {
+        #expect(Log.day(try date(2026, 9, 30, 23, 59), calendar: calendar) == 20_260_930)
+        #expect(Log.day(try date(2026, 10, 2, 0), earlier: 3, calendar: calendar) == 20_260_929)
+        #expect(Log.day(try date(2027, 1, 1, 12), earlier: 3, calendar: calendar) == 20_261_229)
+        #expect(Log.day(try date(2028, 3, 1, 12), earlier: 1, calendar: calendar) == 20_280_229)
     }
 
     @Test func writesInOrderIntoThisHoursFile() throws {
@@ -52,7 +51,7 @@ import Testing
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("x\n".utf8).write(to: folder.appendingPathComponent("10.log"))
         }
-        let deleted = Log.prune(root, today: Log.day(year: 2026, month: 9, day: 30), keptDays: 3)
+        let deleted = Log.prune(root, before: Log.day(try date(2026, 9, 30, 12), earlier: 3, calendar: calendar))
         #expect(deleted == 3)
         let left = try files.subpathsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".log") }.sorted()
         #expect(left == ["2026/09/27/10.log", "2026/09/28/10.log", "2026/09/30/10.log", "2026/09/notes/10.log"])

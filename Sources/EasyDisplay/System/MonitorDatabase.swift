@@ -7,23 +7,6 @@ struct SeriesPoint: Sendable, Identifiable, Equatable {
         let average: Double
         let minimum: Double
         let maximum: Double
-
-        /// Folds values in one at a time, without collecting them.
-        struct Accumulator {
-            private var sum = 0.0, count = 0, low = Double.infinity, high = -Double.infinity
-
-            mutating func add(_ value: Double?) {
-                guard let value else { return }
-                sum += value
-                count += 1
-                low = min(low, value)
-                high = max(high, value)
-            }
-
-            var stat: Stat? {
-                count == 0 ? nil : Stat(average: sum / Double(count), minimum: low, maximum: high)
-            }
-        }
     }
 
     /// The start of the bucket.
@@ -42,33 +25,33 @@ struct SeriesPoint: Sendable, Identifiable, Equatable {
     static func bucketed(_ samples: some Sequence<SensorSample>, seconds: Int) -> [SeriesPoint] {
         let size = TimeInterval(max(seconds, 1))
         var points: [SeriesPoint] = []
-        var bucketStart: TimeInterval?
-        var nits = Stat.Accumulator(), watts = Stat.Accumulator(), systemWatts = Stat.Accumulator()
-        var celsius = Stat.Accumulator(), lux = Stat.Accumulator(), boosted = false
+        var bucket: (start: TimeInterval, totals: PeriodRollup)?
         func close() {
-            guard let bucketStart else { return }
+            guard let bucket else { return }
+            let totals = bucket.totals
             points.append(SeriesPoint(
-                time: Date(timeIntervalSince1970: bucketStart),
-                nits: nits.stat, watts: watts.stat, systemWatts: systemWatts.stat, celsius: celsius.stat, lux: lux.stat,
-                boosted: boosted
+                time: Date(timeIntervalSince1970: bucket.start),
+                nits: Stat(totals.nits), watts: Stat(totals.backlight), systemWatts: Stat(totals.system),
+                celsius: Stat(totals.celsius), lux: Stat(totals.lux), boosted: totals.boostedSeconds > 0
             ))
-            nits = .init(); watts = .init(); systemWatts = .init(); celsius = .init(); lux = .init(); boosted = false
         }
         for sample in samples {
             let start = (sample.time.timeIntervalSince1970 / size).rounded(.down) * size
-            if start != bucketStart {
+            if start != bucket?.start {
                 close()
-                bucketStart = start
+                bucket = (start, PeriodRollup())
             }
-            nits.add(sample.nits)
-            watts.add(sample.backlightWatts)
-            systemWatts.add(sample.systemWatts)
-            celsius.add(sample.displayCelsius)
-            lux.add(sample.lux)
-            boosted = boosted || sample.boosted
+            bucket?.totals.add(sample)
         }
         close()
         return points
+    }
+}
+
+extension SeriesPoint.Stat {
+    init?(_ readings: Accumulator) {
+        guard let average = readings.average, let minimum = readings.minimum, let maximum = readings.maximum else { return nil }
+        self.init(average: average, minimum: minimum, maximum: maximum)
     }
 }
 
@@ -317,36 +300,31 @@ final class SampleWriter: @unchecked Sendable {
             _ = data.withUnsafeBytes { sqlite3_bind_blob(insertRaw, 2, $0.baseAddress, Int32($0.count), SQLITE_TRANSIENT) }
             guard sqlite3_step(insertRaw) == SQLITE_DONE else { throw error(db) }
 
-            let s = insertRollup
-            sqlite3_bind_int64(s, 1, Int64(current.period))
-            sqlite3_bind_int64(s, 2, Int64(rollup.seconds))
-            sqlite3_bind_int64(s, 3, Int64(rollup.boostedSeconds))
-            sqlite3_bind_int64(s, 4, Int64(rollup.limitedSeconds))
-            sqlite3_bind_int64(s, 5, Int64(rollup.autoSeconds))
-            sqlite3_bind_int64(s, 6, Int64(rollup.batterySeconds))
-            bindScaled(s, 7, rollup.nits.average, Scale.nits)
-            bindScaled(s, 8, rollup.nits.lowest, Scale.nits)
-            bindScaled(s, 9, rollup.nits.highest, Scale.nits)
-            bindScaled(s, 10, rollup.backlight.count > 0 ? rollup.backlight.sum : nil, Scale.energy)
-            bindScaled(s, 11, rollup.backlight.count > 0 ? rollup.boostEnergy : nil, Scale.energy)
-            bindScaled(s, 12, rollup.backlight.lowest, Scale.watts)
-            bindScaled(s, 13, rollup.backlight.highest, Scale.watts)
-            bindScaled(s, 14, rollup.system.count > 0 ? rollup.system.sum : nil, Scale.energy)
-            bindScaled(s, 15, rollup.system.lowest, Scale.watts)
-            bindScaled(s, 16, rollup.system.highest, Scale.watts)
-            bindScaled(s, 17, rollup.celsius.average, Scale.celsius)
-            bindScaled(s, 18, rollup.celsius.lowest, Scale.celsius)
-            bindScaled(s, 19, rollup.celsius.highest, Scale.celsius)
-            bindScaled(s, 20, rollup.lux.average, Scale.lux)
-            bindScaled(s, 21, rollup.lux.lowest, Scale.lux)
-            bindScaled(s, 22, rollup.lux.highest, Scale.lux)
-            bindScaled(s, 23, rollup.headroom.highest, Scale.headroom)
-            guard sqlite3_step(s) == SQLITE_DONE else { throw error(db) }
+            for (index, value) in ([current.period] + rollup.columns).enumerated() {
+                if let value { sqlite3_bind_int64(insertRollup, Int32(index + 1), Int64(value)) } else { sqlite3_bind_null(insertRollup, Int32(index + 1)) }
+            }
+            guard sqlite3_step(insertRollup) == SQLITE_DONE else { throw error(db) }
             try execute(db, "COMMIT")
         } catch {
             try? execute(db, "ROLLBACK")
             throw error
         }
+    }
+}
+
+private extension PeriodRollup {
+    /// The table's columns after `p`, in order, in their fixed-point units.
+    var columns: [Int?] {
+        func scaled(_ scale: Double, _ values: Double?...) -> [Int?] { values.map { $0.map { ($0 * scale).whole } } }
+        return [seconds, boostedSeconds, limitedSeconds, autoSeconds, batterySeconds]
+            + scaled(Scale.nits, nits.average, nits.minimum, nits.maximum)
+            + scaled(Scale.energy, backlight.total, backlight.total == nil ? nil : boostEnergy)
+            + scaled(Scale.watts, backlight.minimum, backlight.maximum)
+            + scaled(Scale.energy, system.total)
+            + scaled(Scale.watts, system.minimum, system.maximum)
+            + scaled(Scale.celsius, celsius.average, celsius.minimum, celsius.maximum)
+            + scaled(Scale.lux, lux.average, lux.minimum, lux.maximum)
+            + scaled(Scale.headroom, headroom.maximum)
     }
 }
 
@@ -560,14 +538,6 @@ private func prepare(_ db: OpaquePointer, _ sql: String) throws -> OpaquePointer
         throw error(db)
     }
     return statement
-}
-
-private func bindScaled(_ statement: OpaquePointer, _ index: Int32, _ value: Double?, _ scale: Double) {
-    if let value, value.isFinite {
-        sqlite3_bind_int64(statement, index, Int64((value * scale).rounded()))
-    } else {
-        sqlite3_bind_null(statement, index)
-    }
 }
 
 private func blob(_ statement: OpaquePointer, _ column: Int32) -> Data {

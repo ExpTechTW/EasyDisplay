@@ -47,10 +47,10 @@ enum Log {
         return String(format: "%04d/%02d/%02d/%02d.log", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.hour ?? 0)
     }
 
-    /// Deletes the day folders before `today` − `keptDays` (both `day` numbers), and year and month folders left
-    /// empty. Folders whose names aren't numbers are left alone. Returns how many days were deleted.
+    /// Deletes the folders of days before `oldest` (a `day` number), and year and month folders left empty. Folders whose
+    /// names aren't numbers are left alone. Returns how many days were deleted.
     @discardableResult
-    static func prune(_ folder: URL, today: Int, keptDays: Int = keptDays) -> Int {
+    static func prune(_ folder: URL, before oldest: Int) -> Int {
         let files = FileManager.default
         func numbered(_ url: URL) -> [(url: URL, number: Int)] {
             ((try? files.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []).compactMap { child in
@@ -60,7 +60,7 @@ enum Log {
         var deleted = 0
         for year in numbered(folder) {
             for month in numbered(year.url) {
-                for day in numbered(month.url) where Self.day(year: year.number, month: month.number, day: day.number) < today - keptDays {
+                for day in numbered(month.url) where Self.day(year: year.number, month: month.number, day: day.number) < oldest {
                     if (try? files.removeItem(at: day.url)) != nil { deleted += 1 }
                 }
                 if (try? files.contentsOfDirectory(atPath: month.url.path))?.isEmpty == true { try? files.removeItem(at: month.url) }
@@ -70,20 +70,13 @@ enum Log {
         return deleted
     }
 
-    /// The local calendar day of `date`, as a number that goes up by one a day.
-    static func day(_ date: Date, calendar: Calendar = gregorian) -> Int {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return day(year: parts.year ?? 1970, month: parts.month ?? 1, day: parts.day ?? 1)
+    /// The local calendar day `earlier` days before `date`, as the number YYYYMMDD: in order, as the days are.
+    static func day(_ date: Date, earlier: Int = 0, calendar: Calendar = gregorian) -> Int {
+        let parts = calendar.dateComponents([.year, .month, .day], from: calendar.date(byAdding: .day, value: -earlier, to: date) ?? date)
+        return day(year: parts.year ?? 0, month: parts.month ?? 0, day: parts.day ?? 0)
     }
 
-    /// Days since 1970-01-01 in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
-    static func day(year: Int, month: Int, day: Int) -> Int {
-        let year = month <= 2 ? year - 1 : year
-        let era = (year >= 0 ? year : year - 399) / 400
-        let yearOfEra = year - era * 400
-        let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
-        return era * 146_097 + yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear - 719_468
-    }
+    static func day(year: Int, month: Int, day: Int) -> Int { (year * 100 + month) * 100 + day }
 }
 
 private final class LogWriter: @unchecked Sendable {
@@ -116,7 +109,7 @@ private final class LogWriter: @unchecked Sendable {
             guard let root else { return }
             if date.timeIntervalSince(lastPrune) > 3_600 {
                 lastPrune = date
-                let deleted = Log.prune(root, today: Log.day(date))
+                let deleted = Log.prune(root, before: Log.day(date, earlier: Log.keptDays))
                 if deleted > 0 { append(Log.line(.info, "log", "清掉 \(deleted) 天份的舊日誌", at: date), to: root, at: date) }
             }
             append(Log.line(level, tag, message, at: date), to: root, at: date)
