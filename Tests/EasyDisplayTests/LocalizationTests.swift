@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import EasyDisplay
 
@@ -15,6 +15,13 @@ import Testing
 
     private func placeholders(_ text: String) -> [String] {
         text.matches(of: #/%(?:\d+\$)?[@dfs]/#).map { String($0.output) }.sorted()
+    }
+
+    /// The drawings from the bundle, not the symbols that stand in for them.
+    @MainActor @Test func theMenuBarIconsAreInTheBundle() {
+        for icon in [MenuBarIcon.normal, MenuBarIcon.boosted] {
+            #expect(icon.size == NSSize(width: 18, height: 18) && icon.isTemplate)
+        }
     }
 
     @Test func everyLanguageHasEveryStringWithTheSamePlaceholders() throws {

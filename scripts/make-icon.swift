@@ -1,45 +1,38 @@
-// Renders Packaging/AppIcon.icns. Run: swift scripts/make-icon.swift
+// Renders Packaging/AppIcon.svg into Packaging/AppIcon.icns, and .github/assets/icon.png for the READMEs.
+// Run: xcrun swift scripts/make-icon.swift (Xcode's Swift: run as a script, the one mise.toml pins doesn't find AppKit)
 import AppKit
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("AppIcon.iconset")
-try? FileManager.default.removeItem(at: iconset)
-try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+let source = root.appendingPathComponent("Packaging/AppIcon.svg")
+let output = root.appendingPathComponent("Packaging/AppIcon.icns")
+guard let icon = NSImage(contentsOf: source) else { fatalError("can't read \(source.path)") }
 
+/// The drawing, which is an 824 pt shape on macOS's 1024 pt grid, with the shadow macOS icons have.
 func render(_ pixels: Int) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                bytesPerRow: 0, bitsPerPixel: 0)!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    let context = NSGraphicsContext(bitmapImageRep: rep)!
+    NSGraphicsContext.current = context
     let scale = CGFloat(pixels) / 1024
-    // macOS icon grid: an 824 pt rounded square centred on a 1024 pt canvas.
-    let tile = NSRect(x: 100, y: 100, width: 824, height: 824).applying(.init(scaleX: scale, y: scale))
-    let shape = NSBezierPath(roundedRect: tile, xRadius: 185 * scale, yRadius: 185 * scale)
-    NSGraphicsContext.current?.cgContext.setShadow(offset: CGSize(width: 0, height: -10 * scale), blur: 24 * scale,
-                                                    color: NSColor.black.withAlphaComponent(0.35).cgColor)
-    NSColor.black.setFill()
-    shape.fill()
-    NSGraphicsContext.current?.cgContext.setShadow(offset: .zero, blur: 0, color: nil)
-    // Warm, like the menu bar icon while boosted.
-    NSGradient(colors: [NSColor(srgbRed: 1, green: 0.72, blue: 0.2, alpha: 1), NSColor(srgbRed: 0.96, green: 0.42, blue: 0.1, alpha: 1)])!
-        .draw(in: shape, angle: -90)
-
-    let config = NSImage.SymbolConfiguration(pointSize: 430 * scale, weight: .semibold)
-        .applying(.init(paletteColors: [.white]))
-    if let symbol = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
-        let size = symbol.size
-        symbol.draw(in: NSRect(x: tile.midX - size.width / 2, y: tile.midY - size.height / 2, width: size.width, height: size.height))
-    }
-    NSGraphicsContext.restoreGraphicsState()
+    context.cgContext.setShadow(offset: CGSize(width: 0, height: -10 * scale), blur: 24 * scale,
+                                color: NSColor.black.withAlphaComponent(0.35).cgColor)
+    // One shadow for the whole drawing, not one for each shape in it.
+    context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+    icon.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+    context.cgContext.endTransparencyLayer()
     return rep.representation(using: .png, properties: [:])!
 }
 
+let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("AppIcon.iconset")
+try? FileManager.default.removeItem(at: iconset)
+try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 for points in [16, 32, 128, 256, 512] {
     try render(points).write(to: iconset.appendingPathComponent("icon_\(points)x\(points).png"))
     try render(points * 2).write(to: iconset.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
 }
-let output = root.appendingPathComponent("Packaging/AppIcon.icns")
+try render(256).write(to: root.appendingPathComponent(".github/assets/icon.png"))
+
 let iconutil = Process()
 iconutil.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 iconutil.arguments = ["-c", "icns", iconset.path, "-o", output.path]

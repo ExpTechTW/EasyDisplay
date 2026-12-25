@@ -23,13 +23,27 @@ private struct MenuBarLabel: View {
     var body: some View {
         let display = manager.builtInOnline ? manager.builtIn : nil
         HStack(spacing: 3) {
-            Image(systemName: display?.boost == .on ? "sun.max.fill" : "sun.max")
+            Image(nsImage: display?.boost == .on ? MenuBarIcon.boosted : MenuBarIcon.normal)
             if let display {
                 Text("\(display.nits.whole) nit").monospacedDigit()
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("EasyDisplay")
+    }
+}
+
+/// The app icon's sun, in the menu bar's color.
+@MainActor
+enum MenuBarIcon {
+    static let normal = load("MenuBar", fallback: "sun.max")
+    static let boosted = load("MenuBarBoosted", fallback: "sun.max.fill")
+
+    private static func load(_ name: String, fallback symbol: String) -> NSImage {
+        let image = resources.url(forResource: name, withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+            ?? NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage()
+        image.isTemplate = true
+        return image
     }
 }
 

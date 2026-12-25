@@ -108,7 +108,7 @@ private struct StringTable: Sendable {
 
 /// The package's resources. In the app they're in Contents/Resources, where SwiftPM's own lookup doesn't look: it
 /// tries beside the executable, then the absolute build path, which only exists on the Mac that built it.
-private let resources = Bundle.main.resourceURL
+let resources = Bundle.main.resourceURL
     .flatMap { Bundle(url: $0.appendingPathComponent("EasyDisplay_EasyDisplay.bundle")) } ?? .module
 
 private let activeTable = OSAllocatedUnfairLock(initialState: StringTable(AppLanguage.stored))
