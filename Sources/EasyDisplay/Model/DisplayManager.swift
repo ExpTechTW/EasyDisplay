@@ -69,10 +69,12 @@ final class DisplayManager {
         }
 
         Task {
-            if BoostRestoreState.load() != nil { Log.warn("boost", "上次沒有正常結束，先還原留下的增亮") }
-            await builtIn?.restoreLeftoverBoost()
+            let boosts = settings.restoreBoostAtLaunch && settings.boostWasOn
+            let carriesOn = boosts && builtIn?.canCarryOnBoost == true
+            if BoostRestoreState.load() != nil { Log.warn("boost", "上次沒有正常結束，\(carriesOn ? "從留下的增亮接著繼續" : "先還原留下的增亮")") }
+            if !carriesOn { await builtIn?.restoreLeftoverBoost() }
             await refreshAll()
-            if settings.restoreBoostAtLaunch, settings.boostWasOn { await builtIn?.setBoost(true) }
+            if boosts { await builtIn?.setBoost(true) }
         }
     }
 

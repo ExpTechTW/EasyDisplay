@@ -557,13 +557,15 @@ final class BuiltInDisplay: Identifiable {
             updateMeasuredNits()
         }
         guard let sdr600 = DisplayPresets.sdr600(for: id), let current = DisplayPresets.active(for: id) else {
-            return failEnabling(L("boost.error_preset"))
+            return await failEnabling(L("boost.error_preset"))
         }
         guard let startSlider = await readSlider(),
               let startAuto = await readAutoBrightness()
         else {
-            return failEnabling(L("boost.error_unresponsive"))
+            return await failEnabling(L("boost.error_unresponsive"))
         }
+        // Still in the boost preset with a saved state, the display is as a crash left it: that state is what to go back to.
+        let leftover = current.index == sdr600.index ? BoostRestoreState.load() : nil
         let caps = Dictionary(uniqueKeysWithValues: BacklightProperty.caps.compactMap { cap in framebuffer.raw(cap).map { (cap.rawValue, $0) } })
         // Held where it is from here on. Turning auto-brightness off, switching the preset and pinning the slider each
         // make corebrightnessd rewrite the backlight (pinned, towards 600 nits); every rewrite is put back before it
@@ -575,7 +577,7 @@ final class BuiltInDisplay: Identifiable {
         }
         driver.watchClosely(for: 5)
         let startNits = max(level / max(headroom, 1), Self.minBoostNits)
-        BoostRestoreState(presetIndex: current.index, slider: startSlider, autoBrightness: startAuto, caps: caps).save()
+        (leftover ?? BoostRestoreState(presetIndex: current.index, slider: startSlider, autoBrightness: startAuto, caps: caps)).save()
         drivenNits = level
         let holding = holdWhite(startNits)
         await setSystemAutoBrightness(false)
@@ -604,10 +606,18 @@ final class BuiltInDisplay: Identifiable {
         Log.info("boost", "開啟增亮：\(current.name) → \(sdr600.name)，從 \(startNits.whole) nit 到 \(target.whole) nit")
     }
 
-    private func failEnabling(_ message: String) {
+    private func failEnabling(_ message: String) async {
         Log.error("boost", "無法開啟增亮：\(message)")
         error = message
         boost = .off
+        await restoreLeftoverBoost()
+    }
+
+    /// After a crash, whether boost can carry on from the display as it was left, instead of undoing it all and starting
+    /// over a few seconds later: two preset switches, each a flash. Only when the learned curve says how bright to be; the
+    /// 600 nits macOS went to when EasyDisplay was gone aren't anyone's choice.
+    var canCarryOnBoost: Bool {
+        settings.boostAutoBrightness && !settings.autoCurve.points.isEmpty
     }
 
     private func disableBoost() async {
