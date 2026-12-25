@@ -68,20 +68,20 @@ struct AutoBrightnessCurveTests {
     @Test func withoutChoicesItIsTheDefault() {
         let curve = AutoBrightnessCurve()
         for lux in [0.5, 5, 50, 500, 5000] {
-            #expect(abs(curve.nits(forLux: lux) / AutoBrightnessCurve.defaultNits(forLux: lux) - 1) < 0.02)
+            #expect(abs(curve.nits(forLux: lux) / AmbientLight.nits(forLux: lux) - 1) < 0.02)
         }
     }
 
     @Test func aChoiceIsMetWhereItWasMadeAndFadesAway() {
         var curve = AutoBrightnessCurve()
-        curve.learn(lux: 1, nits: 400)
-        #expect(abs(curve.nits(forLux: 1) / 400 - 1) < 0.05)
+        curve.learn(lux: 10, nits: 400)
+        #expect(abs(curve.nits(forLux: 10) / 400 - 1) < 0.05)
         // Brighter in a dark room doesn't mean brighter in daylight.
-        #expect(abs(curve.nits(forLux: 5000) / AutoBrightnessCurve.defaultNits(forLux: 5000) - 1) < 0.02)
+        #expect(abs(curve.nits(forLux: 5000) / AmbientLight.nits(forLux: 5000) - 1) < 0.02)
         // A brighter room than the one it was chosen in is at least as bright as the choice.
         #expect(curve.nits(forLux: 30) >= 400 * 0.99)
         // A darker one fades back towards the default.
-        #expect(curve.nits(forLux: 0.1) < 200)
+        #expect(curve.nits(forLux: 1) < 200)
     }
 
     @Test func aBrighterRoomIsNeverDimmer() {
@@ -96,6 +96,20 @@ struct AutoBrightnessCurveTests {
         #expect(levels.allSatisfy { $0 >= BuiltInDisplay.minBoostNits && $0 <= BuiltInDisplay.maxBoostNits })
     }
 
+    @Test func theLastChoiceHoldsThroughoutTheDark() {
+        // What one covered sensor had taught it, oldest first: four readings of the same darkness.
+        let taught = [(1.71, 587.5), (0.72, 390.6), (0.26, 452.7), (0, 316.4)].enumerated().map { i, choice in
+            LearnedPoint(lux: choice.0, nits: choice.1, date: Date(timeIntervalSince1970: TimeInterval(i)))
+        }
+        for stored in [taught, taught.reversed()] {
+            var curve = AutoBrightnessCurve(points: stored)
+            #expect(curve.points == [taught[3]])
+            for lux in [0, 0.26, 0.6, 0.8, 1] { #expect(abs(curve.nits(forLux: lux) - 316.4) < 0.01) }
+            curve.learn(lux: 0.6, nits: 200)
+            for lux in [0, 0.26, 0.6, 0.8, 1] { #expect(abs(curve.nits(forLux: lux) - 200) < 0.01) }
+        }
+    }
+
     @Test func aNewChoiceReplacesTheOldOneForTheSameLight() {
         var curve = AutoBrightnessCurve()
         curve.learn(lux: 100, nits: 300)
@@ -104,7 +118,7 @@ struct AutoBrightnessCurveTests {
         #expect(abs(curve.nits(forLux: 150) / 500 - 1) < 0.05)
         curve.learn(lux: 2000, nits: 800)
         #expect(curve.points.count == 2)
-        for lux in [0.2, 0.5, 2, 5, 20, 50, 200, 500, 5000, 10000] { curve.learn(lux: lux, nits: 300) }
+        for lux in [1, 2.5, 6, 15, 40, 100, 250, 600, 1500, 5000] { curve.learn(lux: lux, nits: 300) }
         #expect(curve.points.count == AutoBrightnessCurve.maximumPoints)
     }
 }

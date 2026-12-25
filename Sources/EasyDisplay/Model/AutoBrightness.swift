@@ -87,52 +87,59 @@ struct LearnedPoint: Codable, Sendable, Equatable {
 /// smoothCurve does from the user's point outward, the curve is made non-decreasing (a brighter room is never dimmer)
 /// starting from the newest point, which therefore stays exact: when an older choice contradicts it, the older one
 /// gives way.
+///
+/// Darkness is one light level (`AmbientLight.darkness`). On a log scale, 0.1 to 1 lux is as far as from a living room
+/// to an office: taken at its word, one covered sensor collected four choices, and starting at 0.6 lux instead of 0
+/// brought back an old one instead of the last.
 struct AutoBrightnessCurve: Sendable, Equatable {
     static let spread = 0.6
     static let maximumPoints = 8
     /// A new point replaces an old one within this many decades of lux (about ×2), as a fresh choice for the same
     /// lighting.
     static let replaceWithin = 0.35
-    /// Evaluated on this grid of log10(lux), -1…5 in steps of 0.05, so the monotone curve is computed once per
+    /// Evaluated on this grid of log10(lux), 0…5 in steps of 0.05, so the monotone curve is computed once per
     /// change, not per frame.
-    private static let gridStart = -1.0, gridStep = 0.05, gridCount = 121
+    private static let gridStart = log10(AmbientLight.darkness), gridStep = 0.05, gridCount = 101
+    /// ln(nits) of the default curve at each grid point.
+    private static let defaults = (0..<gridCount).map { log(AmbientLight.nits(atLog10Lux: gridStart + Double($0) * gridStep)) }
 
-    private(set) var points: [LearnedPoint]
+    /// Oldest first, never two for the same lighting.
+    private(set) var points: [LearnedPoint] = []
     /// ln(nits) at each grid point.
     private var table: [Double] = []
 
     init(points: [LearnedPoint] = []) {
-        self.points = Array(points.suffix(Self.maximumPoints))
+        // One by one, as they were learned: earlier versions kept several for the same darkness.
+        for point in points.sorted(by: { $0.date < $1.date }) { add(point) }
         table = Self.build(self.points)
     }
 
-    static func defaultNits(forLux lux: Double) -> Double {
-        AmbientLight.nits(forLux: lux)
-    }
-
     private static func log10Lux(_ lux: Double) -> Double {
-        log10(max(lux, 0.1))
+        log10(max(lux, AmbientLight.darkness))
     }
 
     func nits(forLux lux: Double) -> Double {
-        let position = min(max((Self.log10Lux(lux) - Self.gridStart) / Self.gridStep, 0), Double(Self.gridCount - 1))
+        nits(atLog10Lux: Self.log10Lux(lux))
+    }
+
+    /// The same, from log10(lux).
+    func nits(atLog10Lux x: Double) -> Double {
+        let position = min(max((x - Self.gridStart) / Self.gridStep, 0), Double(Self.gridCount - 1))
         let lower = min(Int(position), Self.gridCount - 2)
         return exp(table[lower] + (table[lower + 1] - table[lower]) * (position - Double(lower)))
     }
 
-    /// Whether a choice was made for lighting like `lux`: one a new choice there would replace.
-    func hasPoint(near lux: Double) -> Bool {
-        let x = Self.log10Lux(lux)
-        return points.contains { abs(Self.log10Lux($0.lux) - x) <= Self.replaceWithin }
-    }
-
     /// Takes the brightness the user settled on at `lux`.
     mutating func learn(lux: Double, nits: Double, at date: Date = .now) {
-        let x = Self.log10Lux(lux)
-        points.removeAll { abs(Self.log10Lux($0.lux) - x) <= Self.replaceWithin }
-        points.append(LearnedPoint(lux: lux, nits: min(max(nits, BuiltInDisplay.minBoostNits), BuiltInDisplay.maxBoostNits), date: date))
-        if points.count > Self.maximumPoints { points.removeFirst(points.count - Self.maximumPoints) }
+        add(LearnedPoint(lux: lux, nits: min(max(nits, BuiltInDisplay.minBoostNits), BuiltInDisplay.maxBoostNits), date: date))
         table = Self.build(points)
+    }
+
+    private mutating func add(_ point: LearnedPoint) {
+        let x = Self.log10Lux(point.lux)
+        points.removeAll { abs(Self.log10Lux($0.lux) - x) <= Self.replaceWithin }
+        points.append(point)
+        points = points.suffix(Self.maximumPoints)
     }
 
     mutating func reset() {
@@ -141,31 +148,22 @@ struct AutoBrightnessCurve: Sendable, Equatable {
     }
 
     private static func build(_ points: [LearnedPoint]) -> [Double] {
-        let low = Foundation.log(BuiltInDisplay.minBoostNits), high = Foundation.log(BuiltInDisplay.maxBoostNits)
-        let pulls = points.map { point in
+        guard let newest = points.last else { return defaults }
+        // How far each choice is from the default, by log10(lux). Never two at the same light: one would replace the other.
+        let pulls = points.map { point -> (x: Double, y: Double) in
             let x = log10Lux(point.lux)
-            return (x: x, residual: Foundation.log(point.nits) - Foundation.log(AmbientLight.nits(atLog10Lux: x)))
+            return (x, log(point.nits / AmbientLight.nits(atLog10Lux: x)))
         }.sorted { $0.x < $1.x }
-        func residual(at x: Double) -> Double {
-            guard let first = pulls.first, let last = pulls.last else { return 0 }
-            if x <= first.x { return first.residual * fade(x - first.x) }
-            if x >= last.x { return last.residual * fade(x - last.x) }
-            let upper = pulls.firstIndex { $0.x >= x } ?? pulls.count - 1
-            let a = pulls[upper - 1], b = pulls[upper]
-            return a.residual + (b.residual - a.residual) * (x - a.x) / max(b.x - a.x, 1e-9)
-        }
-        func fade(_ distance: Double) -> Double {
-            let z = distance / spread
-            return exp(-0.5 * z * z)
-        }
-        var curve = (0..<gridCount).map { i -> Double in
+        let low = log(BuiltInDisplay.minBoostNits), high = log(BuiltInDisplay.maxBoostNits)
+        var curve = defaults.enumerated().map { i, standard -> Double in
             let x = gridStart + Double(i) * gridStep
-            return min(max(Foundation.log(AmbientLight.nits(atLog10Lux: x)) + residual(at: x), low), high)
+            // Past the outermost choices, in units of the spread.
+            let past = max(pulls[0].x - x, x - pulls[pulls.count - 1].x, 0) / spread
+            return min(max(standard + interpolate(x, pulls) * exp(-0.5 * past * past), low), high)
         }
-        guard let newest = points.max(by: { $0.date < $1.date }) else { return curve }
-        let anchor = min(max(Int(((log10Lux(newest.lux) - gridStart) / gridStep).rounded()), 0), gridCount - 1)
-        for i in stride(from: anchor + 1, to: gridCount, by: 1) { curve[i] = max(curve[i], curve[i - 1]) }
-        for i in stride(from: anchor - 1, through: 0, by: -1) { curve[i] = min(curve[i], curve[i + 1]) }
+        let anchor = min(max(((log10Lux(newest.lux) - gridStart) / gridStep).whole, 0), gridCount - 1)
+        for i in (anchor + 1)..<gridCount { curve[i] = max(curve[i], curve[i - 1]) }
+        for i in (0..<anchor).reversed() { curve[i] = min(curve[i], curve[i + 1]) }
         return curve
     }
 }
